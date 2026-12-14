@@ -34,6 +34,18 @@ python tools/verify.py --task T-001            # contrato + escopo + suíte
 python tools/breaker.py status T-001
 ```
 
+## Regras, Fenolite e GA (ADR-004)
+
+```bash
+python -m pytest tests/test_engine.py                       # modelo, regras, roteador, DRC, Fenolite, GA
+python tools/ablation.py --board halfbridge --seeds 5       # compara variantes do GA (mesmo orçamento de roteamentos)
+python tools/analyze_ablation.py experiments/ablation_halfbridge.json
+```
+
+Regras: potência 1,0 mm, demais 0,3 mm, folga 0,2 mm, via 0,6/0,3, borda 0,5, folga entre componentes 0,2 mm; grade
+do roteador 0,25 mm fixa. Placas do Altium entram via Fenolite (processo externo) → `.kicad_pcb/.kicad_pro/.kicad_dru`
+(`engine/fenolite_io.py`). Detalhes em `memory/adr/ADR-004-regras-e-exploracao.md`.
+
 ## Status
 
-Fase 0 (esqueleto) pronta. Próxima: Fase 1 (`tasks/T-001`…`T-007`). Veja `docs/ROADMAP.md`.
+Fase 0 (esqueleto) pronta. Branch `feature/regras-e-exploracao`: motor (modelo, regras, roteador, DRC, GA, importador) reconstruído de forma compacta em `engine/*.py`. Contratos originais: Fase 1 (`tasks/T-001`…`T-007`). Veja `docs/ROADMAP.md`.

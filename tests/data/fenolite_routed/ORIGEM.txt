@@ -1,0 +1,2 @@
+Saída do Fenolite (Apache-2.0, commit 67ac697) ao converter tests/data/altium/routed (placa de exemplo pública
+do próprio Fenolite) com: fenolite convert routed.PrjPcb --to kicad. Usada só para testar o importador.

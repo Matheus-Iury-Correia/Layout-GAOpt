@@ -1,0 +1,68 @@
+"""Regras de projeto (ADR-004). Valores em nm. Padrões = Fenolite + decisões do usuário:
+potência 1,0 mm, demais redes 0,3 mm, folga 0,2 mm, via 0,6/0,3, borda 0,5 mm, furo-furo 0,25 mm."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+
+MM = 1_000_000
+POWER_PAT = re.compile(r"^(pwr|power|vin|vbus|hv|dcbus)", re.I)
+
+
+@dataclass(frozen=True)
+class ClassRule:
+    width: int = 300_000
+    clearance: int = 200_000
+    via_dia: int = 600_000
+    via_drill: int = 300_000
+
+
+@dataclass(frozen=True)
+class Rules:
+    classes: tuple[tuple[str, ClassRule], ...] = (
+        ("signal", ClassRule()),
+        ("power", ClassRule(width=1_000_000)),
+    )
+    default_class: str = "signal"
+    pair_clearance: tuple[tuple[str, str, int], ...] = ()   # folga maior entre duas classes (ex.: alta tensão)
+    grid: int = 250_000                 # resolução do roteador (NÃO muda: faz parte da simulação)
+    min_width: int = 250_000
+    edge_clearance: int = 500_000       # cobre -> borda da placa
+    hole_gap: int = 250_000             # furo -> furo
+    annular_min: int = 100_000          # anel mínimo da via
+    courtyard_margin: int = 150_000     # margem do courtyard em torno dos pads
+    component_gap: int = 200_000        # folga mínima entre courtyards (componentes "colados")
+    route_margin: int = 2_000_000       # janela de roteamento além dos courtyards
+    via_cost: int = 8
+    width_override_power: int | None = None
+
+    def rule(self, cls: str) -> ClassRule:
+        d = dict(self.classes)
+        return d.get(cls) or d.get(self.default_class) or ClassRule()
+
+    def net_width(self, cls: str, plane: bool) -> int:
+        """Largura de trilha da rede. Redes de plano (GND) só têm stub curto até a via: largura da classe padrão."""
+        w = self.rule(cls).width
+        return min(w, self.rule(self.default_class).width) if plane else w
+
+    def clearance(self, a: str, b: str) -> int:
+        c = max(self.rule(a).clearance, self.rule(b).clearance)
+        for x, y, v in self.pair_clearance:
+            if {x, y} == {a, b} or (x == y == a == b):
+                c = max(c, v)
+        return c
+
+    def max_clearance(self) -> int:
+        return max([r.clearance for _, r in self.classes] + [v for *_, v in self.pair_clearance])
+
+    def with_class(self, name: str, **kw) -> "Rules":
+        d = dict(self.classes)
+        d[name] = replace(d.get(name, ClassRule()), **kw)
+        return replace(self, classes=tuple(d.items()))
+
+    def cells(self, nm: int) -> int:
+        return -(-nm // self.grid)
+
+
+def is_power_class(name: str) -> bool:
+    return bool(POWER_PAT.match(name))

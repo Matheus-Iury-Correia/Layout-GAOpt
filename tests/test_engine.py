@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from engine.drc import check
+from engine.fenolite_io import load_kicad_board, parse_sexp, write_kicad_pcb
+from engine.ga import GAConfig, Problem, best_solution, efficiency, hv2d, reference_point, run, select, spread
+from engine.model import (Board, Component, Footprint, Layout, Net, Pad, Placement, Rect, mm, netlist_hash,
+                          pad_rect, validate_board)
+from engine.router import route
+from engine.rules import ClassRule, Rules
+from engine.synth import R0603, make_chain, make_halfbridge
+
+DATA = Path(__file__).parent / "data" / "fenolite_routed"
+HB_XS = [(-9, 6), (-9, -6), (0, 0), (8, 8), (8, -8), (-3, 12), (-3, -12), (10, 0), (14, 4), (14, -4)]
+
+
+def hb_layout():
+    b, _ = make_halfbridge()
+    return b, {c.ref: Placement(mm(HB_XS[k][0]), mm(HB_XS[k][1]), 0) for k, c in enumerate(b.components)}
+
+
+# ---------------- regras
+def test_rules_defaults_user_decisions():
+    r = Rules()
+    assert r.rule("power").width == mm(1.0) and r.rule("signal").width == mm(0.3)
+    assert r.grid == 250_000                      # grade NÃO muda
+    assert r.cells(mm(1.0)) == 4 and r.cells(mm(0.3)) == 2
+    assert r.net_width("power", plane=True) == mm(0.3)   # stub de GND usa a largura padrão
+    assert r.net_width("power", plane=False) == mm(1.0)
+
+
+def test_pair_clearance_high_voltage():
+    r = Rules(pair_clearance=(("power", "signal", mm(1.5)),))
+    assert r.clearance("power", "signal") == mm(1.5)
+    assert r.clearance("signal", "signal") == mm(0.2)
+
+
+# ---------------- modelo
+def test_validate_and_rotation():
+    b, _ = hb_layout()
+    assert validate_board(b) == []
+    pd = Pad("1", (mm(1), 0), (mm(2), mm(1)))
+    assert pad_rect(pd, Placement(0, 0, 90)) == Rect(-mm(0.5), mm(0), mm(0.5), mm(2))
+
+
+# ---------------- roteador + DRC independente
+def test_router_complete_and_drc_clean():
+    b, pl = hb_layout()
+    r = route(b, pl)
+    assert r.complete
+    v = check(b, Layout(pl, r.tracks, r.vias))
+    assert v == []
+    widths = {t.net: t.width for t in r.tracks}
+    assert widths["VIN"] == mm(1.0) and widths["SW"] == mm(1.0) and widths["GH"] == mm(0.3)
+    assert all(v.dia == mm(0.6) and v.drill == mm(0.3) for v in r.vias)
+
+
+def test_router_deterministic():
+    b, pl = hb_layout()
+    a, c = route(b, pl), route(b, pl)
+    assert a.tracks == c.tracks and a.vias == c.vias
+
+
+def test_router_respects_clearance_exactly():
+    # duas redes lado a lado: a folga entre as trilhas é >= 0,2 mm
+    fp = Footprint("P", (Pad("1", (0, 0), (mm(0.8), mm(0.8))),))
+    comps = tuple(Component(f"P{i}", fp) for i in range(4))
+    nets = (Net("A", "signal", (("P0", "1"), ("P2", "1"))), Net("B", "signal", (("P1", "1"), ("P3", "1"))))
+    b = Board("x", comps, nets, Rules(), Rect(-mm(20), -mm(20), mm(20), mm(20)))
+    pl = {"P0": Placement(-mm(6), 0), "P1": Placement(-mm(6), mm(2)), "P2": Placement(mm(6), 0), "P3": Placement(mm(6), mm(2))}
+    r = route(b, pl)
+    assert r.complete and check(b, Layout(pl, r.tracks, r.vias)) == []
+
+
+def test_keepout_blocks_routing():
+    b, pl = hb_layout()
+    k = Rect(-mm(30), -mm(30), mm(30), mm(30))
+    b2 = replace(b, blocked=(k,))
+    assert not route(b2, pl).complete or any(v.kind == "keepout" for v in check(b2, Layout(pl)))
+
+
+def test_drc_catches_component_gap_and_class_width():
+    b, pl = hb_layout()
+    bad = dict(pl)
+    bad["RG1"] = Placement(bad["RP"].x + mm(1.9), bad["RP"].y, 0)   # courtyard encostado em RP
+    kinds = {v.kind for v in check(b, Layout(bad))}
+    assert kinds & {"component_gap", "courtyard_overlap"}
+    r = route(b, pl)
+    from engine.router import Track
+    t = r.tracks[0]
+    wrong = [Track(t.net, t.layer, t.a, t.b, t.width + 100_000)] + r.tracks[1:]
+    assert any(v.kind == "class_width" for v in check(b, Layout(pl, wrong, r.vias)))
+
+
+# ---------------- Fenolite (arquivos KiCad)
+def test_sexp_parser():
+    t = parse_sexp('(a "x y" (b 1 2) c)')
+    assert t[0][0] == "a" and t[0][2][0] == "b"
+
+
+def test_import_fenolite_board_and_rules():
+    imp = load_kicad_board(DATA / "routed.kicad_pcb")
+    b = imp.board
+    assert validate_board(b) == []
+    assert imp.report.movable == ["R1"]
+    reasons = dict(imp.report.fixed)
+    assert reasons["D1"] == "não está no TOP" and reasons["U1"] == "travado no projeto"
+    cls = {n.name: n.cls for n in b.nets}
+    assert cls["GND"] == "PWR" and cls["VIN"] == "PWR" and cls["LED_A"] == "Default"
+    assert [n.plane for n in b.nets if n.name == "GND"] == [True]
+    assert b.rules.rule("PWR").width == mm(1.0) and b.rules.rule("Default").width == mm(0.3)
+    assert b.rules.edge_clearance == mm(0.5) and b.rules.rule("Default").clearance == mm(0.2)
+    assert any("excede o máximo" in w for w in imp.report.warnings)   # 1,0 mm > 0,5 mm do .kicad_dru
+
+
+def test_ga_runs_on_fenolite_board_and_writes_back(tmp_path):
+    imp = load_kicad_board(DATA / "routed.kicad_pcb", margin_mm=5)
+    h0 = netlist_hash(imp.board)
+    P = Problem(imp.board)
+    ev = P.evaluate(P.from_placements(imp.initial, np.random.default_rng(0)), GAConfig())
+    assert ev.feasible
+    lay = Layout(ev.placements, ev.route.tracks, ev.route.vias)
+    assert check(imp.board, lay) == []
+    out = write_kicad_pcb(imp, ev.placements, ev.route.tracks, ev.route.vias, Rect(0, 0, mm(50), mm(30)), tmp_path / "o.kicad_pcb")
+    txt = out.read_text()
+    assert txt.count("(segment") == len(ev.route.tracks) and txt.count("\t(via\n") == len(ev.route.vias)
+    again = load_kicad_board(out)
+    assert netlist_hash(again.board) == h0
+    assert again.initial["R1"].x == ev.placements["R1"].x
+
+
+# ---------------- GA
+def test_legalize_removes_overlap_and_gap_violations():
+    b, pl = make_halfbridge()
+    P = Problem(b)
+    rng = np.random.default_rng(3)
+    for _ in range(5):
+        ind = P.random_ind(rng)
+        kinds = {v.kind for v in check(b, Layout(P.placements(ind)))}
+        assert not kinds & {"courtyard_overlap", "component_gap", "outside_region", "keepout"}
+
+
+def test_nsga_select_prefers_feasible():
+    F = np.array([[1.0, 1.0], [0.5, 0.5], [2.0, 2.0]])
+    V = np.array([0.0, 3.0, 0.0])
+    assert select(F, V, 1) == [0]
+
+
+def test_hv2d():
+    assert hv2d([(1, 1)], (3, 3)) == 4.0
+    assert hv2d([(1, 2), (2, 1)], (3, 3)) == 3.0
+
+
+def test_penalized_mode_scores_partial_routes():
+    b, _ = make_chain(5)
+    P = Problem(b)
+    rng = np.random.default_rng(1)
+    pl = {f"R{k}": Placement(0, 0) for k in range(5)}
+    ind = P.random_ind(rng)
+    # força roteamento incompleto com orçamento de expansão minúsculo
+    pen = P.evaluate(ind, GAConfig(mode="penalized", max_expand=3))
+    raw = P.evaluate(P.random_ind(np.random.default_rng(1)), GAConfig(mode="deb", max_expand=3))
+    assert pen.open_pins > 0
+    assert pen.f[0] > pen.area and pen.f[1] >= pen.length          # penalizado > bruto
+    assert raw.f[0] == raw.area
+
+
+def test_efficiency_metric_orders_candidates():
+    class E:  # mínimo
+        def __init__(self, o, t, a): self.open_pins, self.total_pins, self.area = o, t, a
+    assert efficiency(E(1, 10, 100), 50) > efficiency(E(5, 10, 100), 50)     # mais completo
+    assert efficiency(E(1, 10, 100), 50) > efficiency(E(1, 10, 200), 50)     # mais compacto
+
+
+def test_spread_grows_layout_and_stays_legal():
+    b, _ = make_halfbridge()
+    P = Problem(b)
+    rng = np.random.default_rng(5)
+    ind = P.random_ind(rng)
+    s = spread(P, ind, 1.4, rng)
+    assert np.ptp(s.pos[:, 0]) >= np.ptp(ind.pos[:, 0])
+    assert not {v.kind for v in check(b, Layout(P.placements(s)))} & {"courtyard_overlap", "component_gap"}
+
+
+@pytest.mark.parametrize("kw", [dict(mode="deb"), dict(mode="penalized", rescue_k=1, islands=2, stagnation=2, adaptive_sigma=True)])
+def test_ga_end_to_end_invariants(kw):
+    b, pl = make_halfbridge()
+    h0 = netlist_hash(b)
+    ref = reference_point(b)
+    cfg = GAConfig(pop=12, max_evals=90, seed=3, **kw)
+    P, H = run(b, cfg, pl, ref)
+    assert netlist_hash(b) == h0                                    # I-4: netlist intacta
+    sol = best_solution(P, H)
+    assert sol is not None
+    assert sol[3] == []                                             # melhor solução passa no DRC independente
+    P2, H2 = run(b, cfg, pl, ref)
+    assert [r["best_area"] for r in H.rows] == [r["best_area"] for r in H2.rows]   # determinismo por semente
+    assert len(H.snapshots) >= 1
+
+
+def test_every_archived_feasible_solution_passes_drc():
+    """Regressão: layout ilegal (legalize sem espaço) nunca pode entrar como factível."""
+    b, pl = make_halfbridge()
+    ref = reference_point(b)
+    cfg = GAConfig(pop=16, max_evals=160, seed=2, mode="penalized", rescue_k=2)
+    P, H = run(b, cfg, pl, ref)
+    assert H.archive
+    for a in H.archive:
+        ev = a[3].ev
+        assert ev.conflicts == 0 and check(b, Layout(ev.placements, ev.route.tracks, ev.route.vias)) == []

@@ -1,0 +1,28 @@
+(version 1)
+(rule "fenolite_2_clearance"
+	(constraint clearance (min 0.2mm))
+	(severity error)
+)
+(rule "fenolite_2_width"
+	(constraint track_width (min 0.25mm) (opt 0.25mm) (max 0.499999mm))
+	(severity error)
+)
+(rule "fenolite_1_clearance_pwr"
+	(condition "A.NetClass == 'PWR'")
+	(constraint clearance (min 0.2mm))
+	(severity error)
+)
+(rule "fenolite_1_routingvias"
+	(constraint via_diameter (min 0.599999mm) (opt 0.599999mm) (max 0.599999mm))
+	(severity error)
+)
+(rule "fenolite_1_routingvias_2"
+	(condition "A.Type == 'Via'")
+	(constraint hole_size (min 0.299999mm) (max 0.299999mm))
+	(severity error)
+)
+(rule "fenolite_1_width_pwr"
+	(condition "A.NetClass == 'PWR'")
+	(constraint track_width (min 0.499999mm) (opt 0.499999mm) (max 0.499999mm))
+	(severity error)
+)

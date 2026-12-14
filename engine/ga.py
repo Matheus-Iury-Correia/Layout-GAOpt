@@ -1,0 +1,479 @@
+"""NSGA-II próprio + técnicas de exploração (ADR-004).
+
+Objetivos (minimizar): área da placa (mm²), comprimento de trilha (mm), nº de vias.
+Roteamento incompleto:
+  * mode="deb"        : feasível-primeiro (violação = pinos abertos), como na prova de conceito;
+  * mode="penalized"  : indivíduo parcialmente roteado recebe objetivos PENALIZADOS
+                        (área·(1+α·aberto), comprimento + β·estimativa do que faltou) e compete no
+                        Pareto — indica onde fica o contorno da solução sem exigir rota completa.
+Resgate (rescue): para poucos indivíduos escolhidos por eficiência = completude / área relativa, afasta
+os componentes aos poucos (placa cresce) e reroteia até achar solução factível.
+Diversidade: ilhas com parâmetros distintos + migração, reinício parcial por estagnação, mutação adaptativa.
+Toda aleatoriedade vem de numpy.random.Generator passado por argumento.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+from engine.drc import check
+from engine.model import (Board, Layout, Placement, Rect, all_placements, courtyard, mm, pad_net_map, pad_rect,
+                          pads_bbox)
+from engine.router import RouteResult, route
+
+SNAP = 125_000
+
+
+@dataclass(frozen=True)
+class GAConfig:
+    pop: int = 24
+    max_evals: int = 600
+    mode: str = "deb"             # "deb" | "penalized"
+    alpha: float = 1.0            # penalidade de área por fração de pinos abertos
+    beta: float = 2.0             # multiplicador do comprimento estimado não roteado
+    rescue_k: int = 0             # indivíduos resgatados por geração (por ilha)
+    rescue_steps: int = 5
+    rescue_growth: float = 0.07
+    rescue_cap: float = 0.35      # só resgata se fração aberta <= cap
+    islands: int = 1
+    migrate_every: int = 5
+    stagnation: int = 0           # 0 desliga o reinício por estagnação
+    restart_frac: float = 0.4
+    adaptive_sigma: bool = False
+    p_attract: float = 0.3
+    p_compact: float = 0.2
+    sigma_mm: float = 2.0
+    oversample: int = 2
+    max_expand: int = 40_000
+    seed: int = 0
+
+
+@dataclass
+class Ind:
+    pos: np.ndarray               # (n,2) nm
+    rot: np.ndarray               # (n,) 0..3
+    key: np.ndarray               # (m,) prioridade das redes
+    ev: "Eval | None" = None
+
+
+@dataclass
+class Eval:
+    area: float
+    length: float
+    vias: int
+    open_pins: int
+    total_pins: int
+    f: np.ndarray                 # objetivos usados na seleção
+    route: RouteResult
+    placements: dict
+    conflicts: int = 0
+
+    @property
+    def feasible(self) -> bool:
+        return self.open_pins == 0 and self.conflicts == 0
+
+
+class Problem:
+    def __init__(self, board: Board):
+        self.b = board
+        self.mov = list(board.movable)
+        self.n = len(self.mov)
+        self.netnames = [n.name for n in board.nets]
+        self.nm = pad_net_map(board)
+        self.partners: dict[str, set[str]] = {r: set() for r in self.mov}
+        for n in board.nets:
+            refs = {r for r, _ in n.pins}
+            for r in refs & set(self.mov):
+                self.partners[r] |= refs - {r}
+        fixed_pl = {c.ref: c.fixed for c in board.components if c.fixed is not None}
+        self.fixed_cy = [courtyard(board, board.comp(r), p) for r, p in fixed_pl.items()]
+        self.floor = sum(courtyard(board, board.comp(r), Placement(0, 0, 0)).area for r in self.mov) / 1e12 \
+            + sum(c.area for c in self.fixed_cy) / 1e12
+        offs = [(dx, dy) for dx in range(-48, 49) for dy in range(-48, 49)]
+        offs.sort(key=lambda t: (t[0] ** 2 + t[1] ** 2, t))
+        self.offsets = np.array(offs[1:], dtype=np.int64) * SNAP
+        self.cache: dict[bytes, Eval] = {}
+        self.evals = 0
+
+    # ---- representação
+    def placements(self, ind: Ind) -> dict[str, Placement]:
+        return {r: Placement(int(ind.pos[k, 0]), int(ind.pos[k, 1]), int(ind.rot[k]) * 90) for k, r in enumerate(self.mov)}
+
+    def cy(self, k: int, x: int, y: int, rot: int) -> Rect:
+        return courtyard(self.b, self.b.comp(self.mov[k]), Placement(x, y, rot * 90))
+
+    def legalize(self, ind: Ind, rng: np.random.Generator) -> Ind:
+        """Repara: região, keepouts e folga entre courtyards (deslocamento mínimo em reticulado)."""
+        b, gap = self.b, self.b.rules.component_gap
+        placed: list[Rect] = list(self.fixed_cy)
+        order = list(rng.permutation(self.n))
+        for k in order:
+            x, y = int(ind.pos[k, 0]) // SNAP * SNAP, int(ind.pos[k, 1]) // SNAP * SNAP
+            rot = int(ind.rot[k])
+
+            def ok(px: int, py: int) -> bool:
+                r = self.cy(k, px, py, rot)
+                if not b.region.contains(r):
+                    return False
+                rg = r.inflate(gap)
+                return not any(rg.intersects(o) for o in placed) and not any(r.intersects(z) for z in b.blocked)
+            if not ok(x, y):
+                for dx, dy in self.offsets:
+                    if ok(x + int(dx), y + int(dy)):
+                        x, y = x + int(dx), y + int(dy)
+                        break
+            ind.pos[k] = (x, y)
+            placed.append(self.cy(k, x, y, rot))
+        ind.ev = None
+        return ind
+
+    def conflicts(self, ind: Ind) -> int:
+        """Pares de courtyards que violam a folga, mais peças fora da região ou em keepout (0 = legal)."""
+        gap, b = self.b.rules.component_gap, self.b
+        rects = [self.cy(k, int(ind.pos[k, 0]), int(ind.pos[k, 1]), int(ind.rot[k])) for k in range(self.n)]
+        n = 0
+        for i, r in enumerate(rects):
+            if not b.region.contains(r) or any(r.intersects(z) for z in b.blocked):
+                n += 1
+            rg = r.inflate(gap)
+            n += sum(rg.intersects(o) for o in self.fixed_cy)
+            n += sum(rg.intersects(o) for o in rects[i + 1:])
+        return n
+
+    def random_ind(self, rng: np.random.Generator, spread: float | None = None) -> Ind:
+        s = spread if spread is not None else (self.floor * 3.0) ** 0.5 * 1e6 / 2
+        cx = (self.b.region.x0 + self.b.region.x1) // 2
+        cy = (self.b.region.y0 + self.b.region.y1) // 2
+        pos = np.stack([rng.uniform(-s, s, self.n) + cx, rng.uniform(-s, s, self.n) + cy], 1).astype(np.int64)
+        return self.legalize(Ind(pos, rng.integers(0, 4, self.n), rng.random(len(self.netnames))), rng)
+
+    def from_placements(self, pl: dict[str, Placement], rng) -> Ind:
+        pos = np.array([[pl[r].x, pl[r].y] for r in self.mov], dtype=np.int64)
+        rot = np.array([pl[r].rot // 90 for r in self.mov])
+        return self.legalize(Ind(pos, rot, rng.random(len(self.netnames))), rng)
+
+    # ---- avaliação
+    def evaluate(self, ind: Ind, cfg: GAConfig, retries: int = 0) -> Eval:
+        key = ind.pos.tobytes() + ind.rot.tobytes() + np.argsort(ind.key).astype(np.int16).tobytes() + bytes([retries]) + repr((cfg.mode, cfg.alpha, cfg.beta, cfg.max_expand)).encode()
+        hit = self.cache.get(key)
+        if hit is not None:
+            ind.ev = hit
+            return hit
+        pl = self.placements(ind)
+        order = [self.netnames[i] for i in np.argsort(ind.key)]
+        conf = self.conflicts(ind)
+        if conf:   # layout ilegal (legalize não achou lugar): não roteia, conta como todos os pinos abertos
+            tp = sum(len(n.pins) - (0 if n.plane else 1) for n in self.b.nets if len(n.pins) >= (1 if n.plane else 2))
+            res = RouteResult([], [], max(tp, 1), max(tp, 1), [], 0, 0, 0, Rect(0, 0, 1, 1))
+            res.unrouted_est = 100 * self.b.rules.grid * tp
+        else:
+            res = route(self.b, pl, order, max_expand=cfg.max_expand, retries=retries)
+        self.evals += 1
+        full = all_placements(self.b, pl)
+        box = None
+        for c in self.b.components:
+            r = pads_bbox(c, full[c.ref])
+            box = r if box is None else box.union(r)
+        for t in res.tracks:
+            hw = t.width // 2
+            box = box.union(Rect(min(t.a[0], t.b[0]) - hw, min(t.a[1], t.b[1]) - hw, max(t.a[0], t.b[0]) + hw + 1, max(t.a[1], t.b[1]) + hw + 1))
+        for v in res.vias:
+            box = box.union(Rect(v.at[0] - v.dia // 2, v.at[1] - v.dia // 2, v.at[0] + v.dia // 2 + 1, v.at[1] + v.dia // 2 + 1))
+        box = box.inflate(self.b.rules.edge_clearance)
+        area = box.area / 1e12
+        length = res.length / 1e6
+        vias = len(res.vias)
+        fo = res.open_pins / max(res.total_pins, 1) + conf
+        if cfg.mode == "penalized":
+            f = np.array([area * (1 + cfg.alpha * fo), length + cfg.beta * res.unrouted_est / 1e6, vias], dtype=float)
+        else:
+            f = np.array([area, length, vias], dtype=float)
+        ev = Eval(area, length, vias, res.open_pins, res.total_pins, f, res, pl, conf)
+        self.cache[key] = ev
+        ind.ev = ev
+        return ev
+
+    def proxy(self, ind: Ind) -> tuple[float, float]:
+        pl = all_placements(self.b, self.placements(ind))
+        box = None
+        for c in self.b.components:
+            r = courtyard(self.b, c, pl[c.ref])
+            box = r if box is None else box.union(r)
+        hp = 0.0
+        for n in self.b.nets:
+            pts = [pad_rect(next(p for p in self.b.comp(r).fp.pads if p.name == pn), pl[r]) for r, pn in n.pins]
+            if len(pts) > 1:
+                xs = [(p.x0 + p.x1) / 2 for p in pts]
+                ys = [(p.y0 + p.y1) / 2 for p in pts]
+                hp += (max(xs) - min(xs) + max(ys) - min(ys)) / 1e6
+        return box.area / 1e12, hp
+
+
+# ---------------- NSGA-II
+def _dominance(F: np.ndarray, viol: np.ndarray) -> np.ndarray:
+    le = (F[:, None, :] <= F[None, :, :]).all(2)
+    lt = (F[:, None, :] < F[None, :, :]).any(2)
+    pareto = le & lt
+    va, vb = viol[:, None], viol[None, :]
+    return np.where((va == 0) & (vb == 0), pareto, va < vb)   # [i,j]: i domina j
+
+
+def nds(F: np.ndarray, viol: np.ndarray) -> list[list[int]]:
+    D = _dominance(F, viol)
+    cnt = D.sum(0)
+    fronts, cur = [], [i for i in range(len(F)) if cnt[i] == 0]
+    cnt = cnt.copy()
+    while cur:
+        fronts.append(cur)
+        nxt = []
+        for i in cur:
+            for j in np.nonzero(D[i])[0]:
+                cnt[j] -= 1
+                if cnt[j] == 0:
+                    nxt.append(int(j))
+        cur = nxt
+    return fronts
+
+
+def crowding(F: np.ndarray, idx: list[int]) -> np.ndarray:
+    d = np.zeros(len(idx))
+    if len(idx) <= 2:
+        return d + np.inf
+    sub = F[idx]
+    for m in range(F.shape[1]):
+        o = np.argsort(sub[:, m])
+        span = sub[o[-1], m] - sub[o[0], m] or 1.0
+        d[o[0]] = d[o[-1]] = np.inf
+        d[o[1:-1]] += (sub[o[2:], m] - sub[o[:-2], m]) / span
+    return d
+
+
+def select(F: np.ndarray, viol: np.ndarray, k: int) -> list[int]:
+    out: list[int] = []
+    for fr in nds(F, viol):
+        if len(out) + len(fr) <= k:
+            out += fr
+        else:
+            cd = crowding(F, fr)
+            out += [fr[i] for i in np.argsort(-cd)[: k - len(out)]]
+            break
+    return out
+
+
+def hv2d(points: list[tuple[float, float]], ref: tuple[float, float]) -> float:
+    pts = sorted(p for p in points if p[0] < ref[0] and p[1] < ref[1])
+    hv, best_y = 0.0, ref[1]
+    for x, y in pts:
+        if y < best_y:
+            hv += (ref[0] - x) * (best_y - y)
+            best_y = y
+    return hv
+
+
+# ---------------- operadores
+def crossover(p: Problem, a: Ind, b: Ind, rng) -> Ind:
+    m = rng.random(p.n) < 0.5
+    pos = np.where(m[:, None], a.pos, b.pos)
+    rot = np.where(m, a.rot, b.rot)
+    w = rng.random()
+    return Ind(pos.copy(), rot.copy(), w * a.key + (1 - w) * b.key)
+
+
+def mutate(p: Problem, c: Ind, rng, sigma_mm: float, cfg: GAConfig) -> Ind:
+    pm = max(1.5 / max(p.n, 1), 0.1)
+    for k in range(p.n):
+        if rng.random() < pm:
+            c.pos[k] += (rng.normal(0, sigma_mm * 1e6, 2)).astype(np.int64)
+        if rng.random() < pm * 0.5:
+            c.rot[k] = rng.integers(0, 4)
+    if p.n > 1 and rng.random() < 0.2:
+        i, j = rng.choice(p.n, 2, replace=False)
+        c.pos[[i, j]] = c.pos[[j, i]]
+    if rng.random() < 0.3:
+        c.key[rng.integers(0, len(c.key))] = rng.random()
+    if rng.random() < cfg.p_attract:  # atrai um componente para o centroide dos parceiros de rede
+        k = int(rng.integers(0, p.n))
+        part = [p.mov.index(r) for r in p.partners[p.mov[k]] if r in p.mov]
+        if part:
+            tgt = c.pos[part].mean(0)
+            c.pos[k] = (c.pos[k] + rng.uniform(0.3, 0.9) * (tgt - c.pos[k])).astype(np.int64)
+    if rng.random() < cfg.p_compact:  # compactação global
+        cen = c.pos.mean(0)
+        c.pos = (cen + rng.uniform(0.88, 0.98) * (c.pos - cen)).astype(np.int64)
+    return p.legalize(c, rng)
+
+
+def spread(p: Problem, ind: Ind, factor: float, rng) -> Ind:
+    cen = ind.pos.mean(0)
+    n = Ind((cen + factor * (ind.pos - cen)).astype(np.int64), ind.rot.copy(), ind.key.copy())
+    return p.legalize(n, rng)
+
+
+# ---------------- GA
+@dataclass
+class History:
+    rows: list = field(default_factory=list)       # por geração: dict
+    archive: list = field(default_factory=list)    # fronteira factível acumulada [(area, length, vias, ind)]
+    snapshots: list = field(default_factory=list)  # melhores indivíduos ao longo da convergência (até 6)
+    rescues: dict = field(default_factory=lambda: {"tried": 0, "ok": 0})
+    restarts: int = 0
+
+
+def reference_point(board: Board, seed: int = 12345, n: int = 40) -> tuple[float, float]:
+    p = Problem(board)
+    rng = np.random.default_rng(seed)
+    cfg = GAConfig()
+    A, L = [], []
+    for _ in range(n):
+        ev = p.evaluate(p.random_ind(rng), cfg)
+        if ev.feasible:
+            A.append(ev.area)
+            L.append(ev.length)
+    if not A:
+        raise RuntimeError("nenhuma amostra aleatória factível para o ponto de referência")
+    return float(np.max(A)), float(np.max(L))
+
+
+def efficiency(ev: Eval, floor: float) -> float:
+    """Métrica de seleção do resgate: completude de roteamento por área relativa ao piso."""
+    comp = 1 - ev.open_pins / max(ev.total_pins, 1)
+    return comp / max(ev.area / floor, 1e-9)
+
+
+def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None,
+        ref: tuple[float, float] | None = None, callback=None) -> tuple[Problem, History]:
+    P = Problem(board)
+    rng = np.random.default_rng(cfg.seed)
+    ref = ref or reference_point(board)
+    H = History()
+    isz = max(cfg.pop // cfg.islands, 4)
+    islands: list[list[Ind]] = []
+    for i in range(cfg.islands):
+        pop = [P.random_ind(rng) for _ in range(isz)]
+        if i == 0 and initial is not None:
+            pop[0] = P.from_placements(initial, rng)
+        islands.append(pop)
+    sigma = [cfg.sigma_mm * (0.6 + 0.8 * i / max(cfg.islands - 1, 1)) for i in range(cfg.islands)]
+    patt = [cfg.p_attract * (0.5 + i) if cfg.islands > 1 else cfg.p_attract for i in range(cfg.islands)]
+    best_score = [np.inf] * cfg.islands
+    stall = [0] * cfg.islands
+    snap_at = {0, 2, 5, 10, 20, 40}
+    gen = 0
+
+    def vec(ev: Eval) -> np.ndarray:
+        return ev.f
+
+    def viol(ev: Eval) -> float:
+        return float(ev.open_pins + 1000 * ev.conflicts) if cfg.mode == "deb" else float(1000 * ev.conflicts)
+
+    def record(ind: Ind) -> None:
+        ev = ind.ev
+        if ev is not None and ev.feasible:
+            H.archive.append((ev.area, ev.length, ev.vias, ind))
+            pts = {}
+            H.archive = [a for a in H.archive if not any(
+                (b[0] <= a[0] and b[1] <= a[1] and (b[0] < a[0] or b[1] < a[1])) for b in H.archive)]
+            if len(H.archive) > 400:
+                H.archive = H.archive[:400]
+
+    for pop in islands:
+        for ind in pop:
+            P.evaluate(ind, cfg)
+            record(ind)
+
+    while P.evals < cfg.max_evals:
+        gen += 1
+        for isl in range(cfg.islands):
+            pop = islands[isl]
+            cfgi = replace(cfg, p_attract=patt[isl])
+            # --- filhos (com pré-triagem por proxy)
+            kids: list[Ind] = []
+            for _ in range(cfg.pop // cfg.islands * cfg.oversample):
+                a, b = (pop[int(i)] for i in rng.integers(0, len(pop), 2))
+                kids.append(mutate(P, crossover(P, a, b, rng), rng, sigma[isl], cfgi))
+            if cfg.oversample > 1:
+                pr = np.array([P.proxy(k) for k in kids])
+                keep = select(pr, np.zeros(len(kids)), len(pop))
+                kids = [kids[i] for i in keep]
+            for k in kids:
+                P.evaluate(k, cfg)
+            # --- resgate de poucos
+            if cfg.rescue_k > 0:
+                cand = [i for i in pop + kids if i.ev and i.ev.open_pins > 0
+                        and i.ev.open_pins / max(i.ev.total_pins, 1) <= cfg.rescue_cap]
+                cand.sort(key=lambda i: -efficiency(i.ev, P.floor))
+                for src in cand[: cfg.rescue_k]:
+                    H.rescues["tried"] += 1
+                    cur, best = src, None
+                    for s in range(1, cfg.rescue_steps + 1):
+                        cur2 = spread(P, src, 1 + cfg.rescue_growth * s, rng)
+                        ev = P.evaluate(cur2, cfg, retries=1 if s == cfg.rescue_steps else 0)
+                        if best is None or ev.open_pins < best.ev.open_pins:
+                            best = cur2
+                        if ev.feasible:
+                            H.rescues["ok"] += 1
+                            break
+                    if best is not None and best.ev.open_pins < src.ev.open_pins:
+                        kids.append(best)
+            for k in kids:
+                record(k)
+            pool = pop + kids
+            F = np.array([vec(i.ev) for i in pool])
+            V = np.array([viol(i.ev) for i in pool])
+            islands[isl] = [pool[i] for i in select(F, V, isz)]
+            # --- estagnação -> reinício parcial
+            sc = min(i.ev.f[0] / ref[0] + i.ev.f[1] / ref[1] for i in islands[isl])
+            if sc < best_score[isl] - 1e-3:
+                best_score[isl], stall[isl] = sc, 0
+            else:
+                stall[isl] += 1
+            if cfg.stagnation and stall[isl] >= cfg.stagnation:
+                nrep = max(1, int(cfg.restart_frac * isz))
+                order = np.argsort([-viol(i.ev) * 1e6 - (i.ev.f[0] / ref[0] + i.ev.f[1] / ref[1]) for i in islands[isl]])
+                for o in order[:nrep]:
+                    imm = P.random_ind(rng)
+                    P.evaluate(imm, cfg)
+                    record(imm)
+                    islands[isl][int(o)] = imm
+                stall[isl] = 0
+                H.restarts += 1
+                if cfg.adaptive_sigma:
+                    sigma[isl] = min(sigma[isl] * 1.5, 6.0)
+            elif cfg.adaptive_sigma:
+                sigma[isl] = max(cfg.sigma_mm * 0.5, sigma[isl] * 0.97)
+        if cfg.islands > 1 and gen % cfg.migrate_every == 0:
+            for isl in range(cfg.islands):
+                src = islands[isl]
+                best = min(src, key=lambda i: (viol(i.ev), i.ev.f[0] / ref[0] + i.ev.f[1] / ref[1]))
+                dst = islands[(isl + 1) % cfg.islands]
+                worst = max(range(len(dst)), key=lambda q: (viol(dst[q].ev), dst[q].ev.f[0] / ref[0] + dst[q].ev.f[1] / ref[1]))
+                dst[worst] = best
+        # --- métricas da geração
+        allp = [i for pop in islands for i in pop]
+        feas = [i for i in allp if i.ev.feasible]
+        hv = hv2d([(a[0], a[1]) for a in H.archive], ref) / (ref[0] * ref[1])
+        xs = np.array([i.pos.ravel() for i in allp], dtype=float)
+        div = float(np.mean(np.std(xs, 0))) / 1e6 if len(xs) > 1 else 0.0
+        best_a = min((a[0] for a in H.archive), default=float("nan"))
+        row = dict(gen=gen, evals=P.evals, hv=hv, best_area=best_a, feas_frac=len(feas) / len(allp),
+                   diversity=div, rescues=dict(H.rescues), restarts=H.restarts,
+                   mean_open=float(np.mean([i.ev.open_pins for i in allp])))
+        H.rows.append(row)
+        if gen in snap_at and H.archive:
+            b = min(H.archive, key=lambda a: a[0])
+            H.snapshots.append((gen, b[0], b[3]))
+        if callback:
+            callback(row)
+    return P, H
+
+
+def best_solution(P: Problem, H: History):
+    """Melhor solução factível por área; reavalia e confere no DRC independente."""
+    if not H.archive:
+        return None
+    a = min(H.archive, key=lambda a: (a[0], a[1]))
+    ind = a[3]
+    ev = ind.ev
+    lay = Layout(ev.placements, list(ev.route.tracks), list(ev.route.vias))
+    return ind, ev, lay, check(P.b, lay)
