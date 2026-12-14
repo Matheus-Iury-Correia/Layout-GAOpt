@@ -34,3 +34,27 @@ p = Mann-Whitney unilateral contra A com Bonferroni (4 comparações).
 3. Rip-up and reroute real dentro do roteador (hoje só há reordenação de redes no último passo do resgate).
 4. Placas maiores (inversor de 35 componentes) e placas vindas do Fenolite com mais de uma peça móvel
    (as de exemplo do Fenolite têm só 1).
+
+---
+# Rodada 2: sementes guiadas e nichos (meia ponte, 400 roteamentos, 6 sementes)
+Referência = D (penalizado + ilhas + reinício + sigma adaptativo). Todas mantêm esses ganhos.
+
+```
+variante               HV med   área*  diver.  cobertura  s/execução   p(HV vs D)*
+D_pen+ilhas            0.480    252.7    3.16       3.0        36          —
+F_D+sementes           0.503    244.0    3.26       4.0        46        0.039
+G_D+nichos             0.454    258.2    3.52       3.5        36        1.000
+H_D+sementes+nichos    0.495    248.6    3.02       3.0        44        0.062
+```
+*Mann-Whitney unilateral, Bonferroni (3 comparações). DRC: 0 violações em todas as execuções.
+
+- **Sementes guiadas (F) são o primeiro ganho de HV com significância** (+4,8 %, área −3,5 %, cobertura de nichos
+  3 → 4), com custo de ~28 % mais tempo (geração das sementes; o orçamento de roteamentos é o mesmo).
+- **Nichos sozinhos (G)** aumentaram a diversidade (+11 %) mas não o HV; somados às sementes (H) não acrescentaram.
+- Layouts de semente por força já nascem a ~270 mm², perto do resultado final de ~250 mm²: boa parte do GA
+  atual refina uma semente boa. Isso aponta o roteador/compactação local como o próximo gargalo.
+
+## Ponte completa (35 componentes, 88 pinos, 29 redes) — um teste de tempo
+`F_D+sementes`, população 24, 72 roteamentos em **115 s (1,6 s por roteamento, 20× a meia ponte)**; 8 % da
+população factível após 2 gerações; melhor área 1739 mm² (piso 473 mm²); 0 violações de DRC. Extrapolação:
+400 roteamentos ≈ 11 min; 1500 ≈ 40 min (2 núcleos, sem paralelismo de avaliação ainda).

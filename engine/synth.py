@@ -75,3 +75,36 @@ def make_chain(n: int = 6, rules: Rules | None = None, seed: int = 0) -> tuple[B
         nets.append(Net(f"N{k}", "signal", ((f"R{k}", "2"), (f"R{k+1}", "1"))))
     board = Board(f"chain{n}", tuple(comps), tuple(nets), rules, _region(14))
     return board, _scatter([c.ref for c in comps], random.Random(seed), 10)
+
+
+def make_inverter(rules: Rules | None = None, seed: int = 0) -> tuple[Board, dict[str, Placement]]:
+    """Ponte completa trifásica: 6 MOSFETs, 3 drivers SOIC-8 e periféricos = 35 componentes."""
+    rules = rules or Rules()
+    comps: list[Component] = []
+    nets: list[Net] = []
+    vin_pins: list = []
+    gnd_pins: list = []
+    for ph in "ABC":
+        comps += [Component(f"QH{ph}", fet()), Component(f"QL{ph}", fet()), Component(f"U{ph}", soic(8)),
+                  Component(f"RGH{ph}", R0603), Component(f"RGL{ph}", R0603), Component(f"CB{ph}", Footprint("C0603", R0603.pads)),
+                  Component(f"DB{ph}", chip2("SOD123", 1.0, 1.2, 3.2)), Component(f"CV{ph}", C0805),
+                  Component(f"RP{ph}", R0603)]
+        vin_pins.append((f"QH{ph}", "D"))
+        nets += [
+            Net(f"SW{ph}", "power", ((f"QH{ph}", "S"), (f"QL{ph}", "D"), (f"CB{ph}", "2"))),
+            Net(f"VCC{ph}", "signal", ((f"U{ph}", "8"), (f"CV{ph}", "1"), (f"DB{ph}", "1"))),
+            Net(f"BOOT{ph}", "signal", ((f"DB{ph}", "2"), (f"CB{ph}", "1"), (f"U{ph}", "1"))),
+            Net(f"GH{ph}", "signal", ((f"U{ph}", "7"), (f"RGH{ph}", "1"))),
+            Net(f"GHQ{ph}", "signal", ((f"RGH{ph}", "2"), (f"QH{ph}", "G"))),
+            Net(f"GL{ph}", "signal", ((f"U{ph}", "5"), (f"RGL{ph}", "1"))),
+            Net(f"GLQ{ph}", "signal", ((f"RGL{ph}", "2"), (f"QL{ph}", "G"))),
+            Net(f"PWM{ph}", "signal", ((f"U{ph}", "2"), (f"RP{ph}", "1"))),
+            Net(f"EN{ph}", "signal", ((f"U{ph}", "3"), (f"RP{ph}", "2"))),
+        ]
+        gnd_pins += [(f"QL{ph}", "S"), (f"CV{ph}", "2"), (f"U{ph}", "4")]
+    comps += [Component(f"CIN{k}", C0805) for k in range(5)] + [Component(f"RSH{p}", R0603) for p in "ABC"]
+    vin_pins += [(f"CIN{k}", "1") for k in range(5)]
+    gnd_pins += [(f"CIN{k}", "2") for k in range(5)] + [(f"RSH{p}", "1") for p in "ABC"]
+    nets += [Net("VIN", "power", tuple(vin_pins)), Net("GND", "power", tuple(gnd_pins), plane=True)]
+    board = Board("inverter35", tuple(comps), tuple(nets), rules, _region(45), hot_nets=("VIN",) + tuple(f"SW{p}" for p in "ABC"))
+    return board, _scatter([c.ref for c in comps], random.Random(seed), 35)

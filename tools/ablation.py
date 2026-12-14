@@ -23,6 +23,10 @@ VARIANTS = {
     "C_pen+resgate": dict(mode="penalized", rescue_k=2),
     "D_pen+ilhas": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True),
     "E_tudo": dict(mode="penalized", rescue_k=2, islands=3, stagnation=4, adaptive_sigma=True),
+    # ADR-005: mantém o que aumentou diversidade (penalizado + ilhas + reinício + sigma adaptativo) e soma:
+    "F_D+sementes": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed"),
+    "G_D+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, qd_frac=0.3),
+    "H_D+sementes+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", qd_frac=0.3),
 }
 BOARDS = {"halfbridge": lambda: make_halfbridge(), "chain8": lambda: make_chain(8)}
 
@@ -42,7 +46,7 @@ def one(args):
     last = H.rows[-1]
     sol = best_solution(P, H)
     return dict(board=board_name, variant=variant, seed=seed, hv=last["hv"], best_area=last["best_area"],
-                diversity=last["diversity"], feas_frac=last["feas_frac"], first_feasible_eval=first["e"],
+                diversity=last["diversity"], coverage=last["coverage"], feas_frac=last["feas_frac"], first_feasible_eval=first["e"],
                 evals=last["evals"], rescues=last["rescues"], restarts=last["restarts"],
                 drc_violations=None if sol is None else len(sol[3]), floor=P.floor,
                 curve=[(r["evals"], r["hv"], r["best_area"], r["diversity"]) for r in H.rows],
@@ -56,9 +60,11 @@ if __name__ == "__main__":
     ap.add_argument("--evals", type=int, default=400)
     ap.add_argument("--pop", type=int, default=24)
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--variants", default=",".join(VARIANTS))
+    ap.add_argument("--seed0", type=int, default=0)
     ap.add_argument("--out", default="experiments/ablation.json")
     a = ap.parse_args()
-    jobs = [(a.board, v, s, a.evals, a.pop) for s in range(a.seeds) for v in VARIANTS]
+    jobs = [(a.board, v, s, a.evals, a.pop) for s in range(a.seed0, a.seed0 + a.seeds) for v in a.variants.split(",")]
     with Pool(a.workers) as p:
         res = p.map(one, jobs, chunksize=1)
     Path(a.out).write_text(json.dumps(res))

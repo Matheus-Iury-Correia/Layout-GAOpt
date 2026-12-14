@@ -46,6 +46,8 @@ class GAConfig:
     sigma_mm: float = 2.0
     oversample: int = 2
     max_expand: int = 40_000
+    seed_mode: str = "random"    # "random" | "mixed" (aleatório + força + prateleiras + perturbação)
+    qd_frac: float = 0.0          # fração de pais sorteados do arquivo de nichos (qualidade-diversidade)
     seed: int = 0
 
 
@@ -81,6 +83,7 @@ class Problem:
         self.n = len(self.mov)
         self.netnames = [n.name for n in board.nets]
         self.nm = pad_net_map(board)
+        self.netcls = {n.name: n.cls for n in board.nets}
         self.partners: dict[str, set[str]] = {r: set() for r in self.mov}
         for n in board.nets:
             refs = {r for r, _ in n.pins}
@@ -147,6 +150,87 @@ class Problem:
         cy = (self.b.region.y0 + self.b.region.y1) // 2
         pos = np.stack([rng.uniform(-s, s, self.n) + cx, rng.uniform(-s, s, self.n) + cy], 1).astype(np.int64)
         return self.legalize(Ind(pos, rng.integers(0, 4, self.n), rng.random(len(self.netnames))), rng)
+
+    def force_ind(self, rng: np.random.Generator, iters: int = 6) -> Ind:
+        """Semente dirigida pela netlist: relaxação por molas (cada peça vai ao centroide dos parceiros)."""
+        ind = self.random_ind(rng)
+        for _ in range(iters):
+            tgt = ind.pos.astype(float).copy()
+            for k, r in enumerate(self.mov):
+                part = [self.mov.index(q) for q in self.partners[r] if q in self.mov]
+                if part:
+                    tgt[k] = ind.pos[part].mean(0)
+            ind.pos = (ind.pos + rng.uniform(0.3, 0.7) * (tgt - ind.pos)).astype(np.int64)
+            self.legalize(ind, rng)
+        return ind
+
+    def rows_ind(self, rng: np.random.Generator) -> Ind:
+        """Semente compacta por prateleiras: vizinhos de netlist ficam adjacentes; razão de aspecto sorteada."""
+        gap = self.b.rules.component_gap
+        order, seen = [], set()
+        start = list(rng.permutation(self.n))
+        for s0 in start:
+            if int(s0) in seen:
+                continue
+            queue = [int(s0)]
+            seen.add(int(s0))
+            while queue:
+                k = queue.pop(0)
+                order.append(k)
+                nb = [self.mov.index(q) for q in self.partners[self.mov[k]] if q in self.mov]
+                rng.shuffle(nb)
+                for q in nb:
+                    if q not in seen:
+                        seen.add(q)
+                        queue.append(q)
+        rot = rng.integers(0, 4, self.n)
+        sizes = {k: self.cy(k, 0, 0, int(rot[k])) for k in order}
+        total = sum(r.area for r in sizes.values())
+        width = (total ** 0.5) * rng.uniform(0.7, 1.8)
+        pos = np.zeros((self.n, 2), dtype=np.int64)
+        x = y = rowh = 0
+        for k in order:
+            r = sizes[k]
+            if x > 0 and x + r.w > width:
+                x, y, rowh = 0, y + rowh + gap, 0
+            pos[k] = (x - r.x0, y - r.y0)
+            x += r.w + gap
+            rowh = max(rowh, r.h)
+        pos += np.array([(self.b.region.x0 + self.b.region.x1) // 2, (self.b.region.y0 + self.b.region.y1) // 2]) \
+            - (pos.max(0) + pos.min(0)) // 2
+        return self.legalize(Ind(pos, rot, rng.random(len(self.netnames))), rng)
+
+    def seed_ind(self, rng: np.random.Generator, initial: dict | None) -> Ind:
+        for _ in range(4):   # sementes ilegais são refeitas
+            ind = self._seed_once(rng, initial)
+            if not self.conflicts(ind):
+                break
+        return ind
+
+    def _seed_once(self, rng: np.random.Generator, initial: dict | None) -> Ind:
+        u = rng.random()
+        if u < 0.25:
+            return self.random_ind(rng)
+        if u < 0.50:
+            return self.force_ind(rng)
+        if u < 0.85 or initial is None:
+            return self.rows_ind(rng)
+        ind = self.from_placements(initial, rng)
+        ind.pos = ind.pos + rng.normal(0, 3e6, ind.pos.shape).astype(np.int64)
+        ind.rot = np.where(rng.random(self.n) < 0.3, rng.integers(0, 4, self.n), ind.rot)
+        return self.legalize(ind, rng)
+
+    def descriptor(self, ind: Ind) -> tuple[int, int]:
+        """Nicho: razão de aspecto da caixa das peças (6 faixas log) × dispersão das peças de potência (3 faixas)."""
+        rs = [self.cy(k, int(ind.pos[k, 0]), int(ind.pos[k, 1]), int(ind.rot[k])) for k in range(self.n)]
+        w = max(r.x1 for r in rs) - min(r.x0 for r in rs)
+        h = max(r.y1 for r in rs) - min(r.y0 for r in rs)
+        a = int(np.clip((np.log2(w / max(h, 1)) + 1.5) / 3.0 * 6, 0, 5))
+        pw = [k for k, r in enumerate(self.mov) if any(self.nm.get((r, p.name)) and self.netcls.get(self.nm[(r, p.name)]) == "power"
+                                                    or False for p in self.b.comp(r).fp.pads)] or list(range(self.n))
+        c = ind.pos[pw].astype(float)
+        spread = float(np.mean(np.linalg.norm(c - c.mean(0), axis=1))) / max((self.floor ** 0.5) * 1e6, 1)
+        return a, int(np.clip(spread / 1.0 * 3, 0, 2))
 
     def from_placements(self, pl: dict[str, Placement], rng) -> Ind:
         pos = np.array([[pl[r].x, pl[r].y] for r in self.mov], dtype=np.int64)
@@ -350,7 +434,7 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
     isz = max(cfg.pop // cfg.islands, 4)
     islands: list[list[Ind]] = []
     for i in range(cfg.islands):
-        pop = [P.random_ind(rng) for _ in range(isz)]
+        pop = [P.seed_ind(rng, initial) if cfg.seed_mode == "mixed" else P.random_ind(rng) for _ in range(isz)]
         if i == 0 and initial is not None:
             pop[0] = P.from_placements(initial, rng)
         islands.append(pop)
@@ -367,8 +451,17 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
     def viol(ev: Eval) -> float:
         return float(ev.open_pins + 1000 * ev.conflicts) if cfg.mode == "deb" else float(1000 * ev.conflicts)
 
+    qd: dict = {}
+
+    def scal(i: Ind) -> float:
+        return float(viol(i.ev)) * 1e6 + i.ev.f[0] / ref[0] + i.ev.f[1] / ref[1]
+
     def record(ind: Ind) -> None:
         ev = ind.ev
+        if ev is not None:
+            cell = P.descriptor(ind)
+            if cell not in qd or scal(ind) < scal(qd[cell]):
+                qd[cell] = ind
         if ev is not None and ev.feasible:
             H.archive.append((ev.area, ev.length, ev.vias, ind))
             pts = {}
@@ -391,6 +484,9 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
             kids: list[Ind] = []
             for _ in range(cfg.pop // cfg.islands * cfg.oversample):
                 a, b = (pop[int(i)] for i in rng.integers(0, len(pop), 2))
+                if cfg.qd_frac and qd and rng.random() < cfg.qd_frac:
+                    cells = list(qd)
+                    a = qd[cells[int(rng.integers(0, len(cells)))]]
                 kids.append(mutate(P, crossover(P, a, b, rng), rng, sigma[isl], cfgi))
             if cfg.oversample > 1:
                 pr = np.array([P.proxy(k) for k in kids])
@@ -458,7 +554,8 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
         best_a = min((a[0] for a in H.archive), default=float("nan"))
         row = dict(gen=gen, evals=P.evals, hv=hv, best_area=best_a, feas_frac=len(feas) / len(allp),
                    diversity=div, rescues=dict(H.rescues), restarts=H.restarts,
-                   mean_open=float(np.mean([i.ev.open_pins for i in allp])))
+                   mean_open=float(np.mean([i.ev.open_pins for i in allp])),
+                   coverage=len({P.descriptor(i) for i in allp}), qd_cells=len(qd))
         H.rows.append(row)
         if gen in snap_at and H.archive:
             b = min(H.archive, key=lambda a: a[0])

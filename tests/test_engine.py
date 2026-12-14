@@ -213,3 +213,23 @@ def test_every_archived_feasible_solution_passes_drc():
     for a in H.archive:
         ev = a[3].ev
         assert ev.conflicts == 0 and check(b, Layout(ev.placements, ev.route.tracks, ev.route.vias)) == []
+
+
+def test_seed_strategies_are_legal_and_diverse():
+    from engine.synth import make_inverter
+    b, pl = make_halfbridge()
+    P = Problem(b)
+    rng = np.random.default_rng(0)
+    seeds = [P.seed_ind(rng, pl) for _ in range(12)]
+    assert all(P.conflicts(s) == 0 for s in seeds)
+    assert len({P.descriptor(s) for s in seeds}) >= 2
+    assert all(0 <= P.descriptor(s)[0] <= 5 and 0 <= P.descriptor(s)[1] <= 2 for s in seeds)
+    ib, _ = make_inverter()
+    assert len(ib.components) == 35 and validate_board(ib) == []
+
+
+def test_mixed_seeds_and_niche_archive_run():
+    b, pl = make_halfbridge()
+    cfg = GAConfig(pop=12, max_evals=60, seed=1, mode="penalized", islands=2, seed_mode="mixed", qd_frac=0.3)
+    P, H = run(b, cfg, pl, reference_point(b))
+    assert H.rows[-1]["qd_cells"] >= 1 and H.rows[-1]["coverage"] >= 1
