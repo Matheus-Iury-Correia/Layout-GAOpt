@@ -58,3 +58,22 @@ H_D+sementes+nichos    0.495    248.6    3.02       3.0        44        0.062
 `F_D+sementes`, população 24, 72 roteamentos em **115 s (1,6 s por roteamento, 20× a meia ponte)**; 8 % da
 população factível após 2 gerações; melhor área 1739 mm² (piso 473 mm²); 0 violações de DRC. Extrapolação:
 400 roteamentos ≈ 11 min; 1500 ≈ 40 min (2 núcleos, sem paralelismo de avaliação ainda).
+
+---
+# Rodada 3: compactação local, desempenho e paralelismo (meia ponte, 400 roteamentos, 6 sementes)
+```
+variante            HV    área   diver  cobertura  DRC
+D_pen+ilhas        0.480  252.7   3.16     5.0      0
+F_D+sementes       0.503  244.0   3.26     4.0      0
+I_F+compacta30     0.499  237.6   3.89     3.5      0
+J_F+compacta70     0.541  225.2   3.51     4.0      0     <- adotada
+```
+J vs F (Mann-Whitney unilateral, Bonferroni ×2): HV p=0,015; área p=0,015; diversidade sem queda (3,51 vs 3,26).
+Compactar 30 % dos filhos (I) aumentou a diversidade (+19 %) sem ganho de HV; 70 % (J) deu o ganho de compactação
+sem perder a diversidade conquistada nas rodadas anteriores.
+
+Tempo: execução da meia ponte 46 s → 13 s (vetorização do reparo; resultados bit a bit idênticos).
+Ponte completa (35 peças), J, pop 24, 2 processos de avaliação: **318 roteamentos em 52 s** (antes 72 em 115 s);
+melhor área 1102 mm² (antes 1739; piso 473 mm²); 12,5 % da população factível; DRC 0.
+Atenção: layouts ilegais contam como avaliação mas não são roteados, então "s/avaliação" não é comparável com a
+rodada anterior; compare área e tempo total.

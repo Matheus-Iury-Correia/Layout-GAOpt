@@ -233,3 +233,74 @@ def test_mixed_seeds_and_niche_archive_run():
     cfg = GAConfig(pop=12, max_evals=60, seed=1, mode="penalized", islands=2, seed_mode="mixed", qd_frac=0.3)
     P, H = run(b, cfg, pl, reference_point(b))
     assert H.rows[-1]["qd_cells"] >= 1 and H.rows[-1]["coverage"] >= 1
+
+
+def _legalize_ref(P, ind, rng):
+    """Implementação lenta original (referência congelada para o teste de equivalência)."""
+    from engine.model import courtyard as cyf
+    b, gap = P.b, P.b.rules.component_gap
+    placed = list(P.fixed_cy)
+    for k in list(rng.permutation(P.n)):
+        x, y = int(ind.pos[k, 0]) // 125_000 * 125_000, int(ind.pos[k, 1]) // 125_000 * 125_000
+        rot = int(ind.rot[k])
+
+        def ok(px, py):
+            r = cyf(b, b.comp(P.mov[k]), Placement(px, py, rot * 90))
+            if not b.region.contains(r):
+                return False
+            rg = r.inflate(gap)
+            return not any(rg.intersects(o) for o in placed) and not any(r.intersects(z) for z in b.blocked)
+        if not ok(x, y):
+            for dx, dy in P.offsets:
+                if ok(x + int(dx), y + int(dy)):
+                    x, y = x + int(dx), y + int(dy)
+                    break
+        ind.pos[k] = (x, y)
+        placed.append(cyf(b, b.comp(P.mov[k]), Placement(x, y, rot * 90)))
+    return ind
+
+
+def test_legalize_vectorized_is_bit_identical_to_reference():
+    b, _ = make_halfbridge()
+    P = Problem(b)
+    for seed in range(6):
+        rng = np.random.default_rng(seed)
+        base = P.random_ind(rng)
+        base.pos = base.pos + rng.normal(0, 4e6, base.pos.shape).astype(np.int64)   # bagunça
+        from engine.ga import Ind
+        a = Ind(base.pos.copy(), base.rot.copy(), base.key.copy())
+        c = Ind(base.pos.copy(), base.rot.copy(), base.key.copy())
+        P.legalize(a, np.random.default_rng(100 + seed))
+        _legalize_ref(P, c, np.random.default_rng(100 + seed))
+        assert (a.pos == c.pos).all()
+
+
+def test_parallel_evaluation_is_identical_to_sequential():
+    b, pl = make_halfbridge()
+    ref = reference_point(b)
+    kw = dict(pop=12, max_evals=72, seed=4, mode="penalized", islands=2, seed_mode="mixed", rescue_k=1)
+    _, H1 = run(b, GAConfig(eval_workers=1, **kw), pl, ref)
+    _, H2 = run(b, GAConfig(eval_workers=2, **kw), pl, ref)
+    assert [(r["evals"], r["best_area"], r["hv"]) for r in H1.rows] == [(r["evals"], r["best_area"], r["hv"]) for r in H2.rows]
+
+
+def test_compact_shrinks_bbox_and_stays_legal():
+    b, _ = make_halfbridge()
+    P = Problem(b)
+    rng = np.random.default_rng(2)
+    ind = P.random_ind(rng)
+    ind.pos = (ind.pos.mean(0) + 2.0 * (ind.pos - ind.pos.mean(0))).astype(np.int64)
+    P.legalize(ind, rng)
+    before = np.ptp(ind.pos, axis=0).prod()
+    c = P.compact(ind, rng)
+    assert P.conflicts(c) == 0
+    assert np.ptp(c.pos, axis=0).prod() < before
+
+
+def test_experiment_cache_key_semantics():
+    from tools.expcache import run_key
+    a = GAConfig(seed=1, mode="penalized")
+    assert run_key("halfbridge", a) == run_key("halfbridge", GAConfig(seed=1, mode="penalized", eval_workers=4))
+    assert run_key("halfbridge", a) != run_key("halfbridge", GAConfig(seed=2, mode="penalized"))
+    assert run_key("halfbridge", a) != run_key("chain8", a)
+    assert run_key("halfbridge", a) != run_key("halfbridge", GAConfig(seed=1, mode="penalized", compact_frac=0.7))

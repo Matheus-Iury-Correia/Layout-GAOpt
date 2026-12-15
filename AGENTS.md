@@ -24,6 +24,16 @@ Ferramenta **local, em Python**, que reduz a **área total de uma PCB** reposici
 - Type hints em tudo que for público. Comentários em português, identificadores em inglês.
 - **Não "melhore" o que não foi pedido.** Sem refatorações fora do contrato, sem renomear, sem reformatar arquivos alheios.
 
+## Memória de decisões (ADR-006) — evita refazer o que já foi decidido
+
+- **Antes de propor ou rodar um experimento:** `python tools/registro.py buscar <termo>` e `checar <variante>`.
+  Item DESCARTADO em `memory/DECISOES.md` só volta com o "fato novo" da última coluna.
+- **Experimentos** passam por `tools/ablation.py`: ele usa o cache (`experiments/cache/`, chave = placa + configuração
+  completa + `RESULT_COMPAT`) e registra em `experiments/registro.jsonl`. Mudou operador, semente, roteador ou regra?
+  Aumente `RESULT_COMPAT` em `engine/__init__.py`. Mudança só de desempenho exige teste de equivalência e não aumenta.
+- **Ao terminar:** acrescente a linha em `memory/DECISOES.md` (status + evidência). Decisão de projeto → ADR novo.
+- Baterias longas: blocos de ≤ 10 min no primeiro plano (processos em segundo plano morrem com a sessão).
+
 ## Fluxo de uma tarefa
 
 ```

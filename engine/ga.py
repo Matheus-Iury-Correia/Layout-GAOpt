@@ -46,7 +46,9 @@ class GAConfig:
     sigma_mm: float = 2.0
     oversample: int = 2
     max_expand: int = 40_000
+    eval_workers: int = 1         # processos para os roteamentos de cada lote (1 = sequencial)
     seed_mode: str = "random"    # "random" | "mixed" (aleatório + força + prateleiras + perturbação)
+    compact_frac: float = 0.0     # fração de filhos que passam por compactação local (gravidade em direção ao centro)
     qd_frac: float = 0.0          # fração de pais sorteados do arquivo de nichos (qualidade-diversidade)
     seed: int = 0
 
@@ -76,6 +78,18 @@ class Eval:
         return self.open_pins == 0 and self.conflicts == 0
 
 
+_W: dict = {}
+
+
+def _init_worker(board: Board) -> None:
+    _W["b"] = board
+
+
+def _route_job(a):
+    pl, order, max_expand, retries = a
+    return route(_W["b"], pl, order, max_expand=max_expand, retries=retries)
+
+
 class Problem:
     def __init__(self, board: Board):
         self.b = board
@@ -96,38 +110,95 @@ class Problem:
         offs = [(dx, dy) for dx in range(-48, 49) for dy in range(-48, 49)]
         offs.sort(key=lambda t: (t[0] ** 2 + t[1] ** 2, t))
         self.offsets = np.array(offs[1:], dtype=np.int64) * SNAP
+        self.cyo = []   # courtyard relativo à posição, por peça e rotação: (dx0, dy0, dx1, dy1)
+        for r in self.mov:
+            c = board.comp(r)
+            row = []
+            for rot in range(4):
+                q = courtyard(board, c, Placement(0, 0, rot * 90))
+                row.append((q.x0, q.y0, q.x1, q.y1))
+            self.cyo.append(row)
         self.cache: dict[bytes, Eval] = {}
         self.evals = 0
+        self.pool = None
 
     # ---- representação
     def placements(self, ind: Ind) -> dict[str, Placement]:
         return {r: Placement(int(ind.pos[k, 0]), int(ind.pos[k, 1]), int(ind.rot[k]) * 90) for k, r in enumerate(self.mov)}
 
     def cy(self, k: int, x: int, y: int, rot: int) -> Rect:
-        return courtyard(self.b, self.b.comp(self.mov[k]), Placement(x, y, rot * 90))
+        o = self.cyo[k][rot]
+        return Rect(x + o[0], y + o[1], x + o[2], y + o[3])
+
+    def _free(self, k: int, rot: int, X: np.ndarray, Y: np.ndarray, placed: np.ndarray) -> np.ndarray:
+        """Vetorizado: quais posições candidatas (X,Y) são legais para a peça k (região, keepouts, folga)."""
+        o = self.cyo[k][rot]
+        x0, y0, x1, y1 = X + o[0], Y + o[1], X + o[2], Y + o[3]
+        g, r = self.b.rules.component_gap, self.b.region
+        ok = (x0 >= r.x0) & (y0 >= r.y0) & (x1 <= r.x1) & (y1 <= r.y1)
+        for z in self.b.blocked:
+            ok &= ~((x0 < z.x1) & (z.x0 < x1) & (y0 < z.y1) & (z.y0 < y1))
+        if len(placed):
+            hit = ((x0[:, None] - g < placed[None, :, 2]) & (placed[None, :, 0] < x1[:, None] + g)
+                   & (y0[:, None] - g < placed[None, :, 3]) & (placed[None, :, 1] < y1[:, None] + g))
+            ok &= ~hit.any(1)
+        return ok
 
     def legalize(self, ind: Ind, rng: np.random.Generator) -> Ind:
         """Repara: região, keepouts e folga entre courtyards (deslocamento mínimo em reticulado)."""
-        b, gap = self.b, self.b.rules.component_gap
-        placed: list[Rect] = list(self.fixed_cy)
-        order = list(rng.permutation(self.n))
-        for k in order:
+        placed = np.zeros((len(self.fixed_cy) + self.n, 4), dtype=np.int64)
+        for i, f in enumerate(self.fixed_cy):
+            placed[i] = (f.x0, f.y0, f.x1, f.y1)
+        m = len(self.fixed_cy)
+        for k in rng.permutation(self.n):
+            k = int(k)
             x, y = int(ind.pos[k, 0]) // SNAP * SNAP, int(ind.pos[k, 1]) // SNAP * SNAP
             rot = int(ind.rot[k])
-
-            def ok(px: int, py: int) -> bool:
-                r = self.cy(k, px, py, rot)
-                if not b.region.contains(r):
-                    return False
-                rg = r.inflate(gap)
-                return not any(rg.intersects(o) for o in placed) and not any(r.intersects(z) for z in b.blocked)
-            if not ok(x, y):
-                for dx, dy in self.offsets:
-                    if ok(x + int(dx), y + int(dy)):
-                        x, y = x + int(dx), y + int(dy)
-                        break
+            if not self._free(k, rot, np.array([x]), np.array([y]), placed[:m])[0]:
+                ok = self._free(k, rot, x + self.offsets[:, 0], y + self.offsets[:, 1], placed[:m])
+                if ok.any():
+                    j = int(np.argmax(ok))
+                    x, y = x + int(self.offsets[j, 0]), y + int(self.offsets[j, 1])
             ind.pos[k] = (x, y)
-            placed.append(self.cy(k, x, y, rot))
+            o = self.cyo[k][rot]
+            placed[m] = (x + o[0], y + o[1], x + o[2], y + o[3])
+            m += 1
+        ind.ev = None
+        return ind
+
+    def compact(self, ind: Ind, rng: np.random.Generator, strength: float = 1.0, max_steps: int = 24) -> Ind:
+        """Compactação local: cada peça (das mais distantes para as mais próximas do centro) desliza em direção ao
+        centroide, passo SNAP, enquanto o trecho percorrido for todo legal. `strength` limita o alcance (sorteado,
+        para não colapsar a diversidade). Mantém o indivíduo legal; não reroteia."""
+        cen = ind.pos.mean(0)
+        rects = np.zeros((len(self.fixed_cy) + self.n, 4), dtype=np.int64)
+        for i, f in enumerate(self.fixed_cy):
+            rects[i] = (f.x0, f.y0, f.x1, f.y1)
+        base = len(self.fixed_cy)
+        for k in range(self.n):
+            o = self.cyo[k][int(ind.rot[k])]
+            rects[base + k] = (ind.pos[k, 0] + o[0], ind.pos[k, 1] + o[1], ind.pos[k, 0] + o[2], ind.pos[k, 1] + o[3])
+        steps_max = max(1, int(round(max_steps * strength)))
+        order = np.argsort(-np.linalg.norm(ind.pos - cen, axis=1))
+        for k in order:
+            k = int(k)
+            others = np.delete(rects, base + k, axis=0)
+            for axis in rng.permutation(2):
+                d = cen[axis] - ind.pos[k, axis]
+                sgn = 0 if abs(d) < SNAP else (1 if d > 0 else -1)
+                if not sgn:
+                    continue
+                n = min(steps_max, int(abs(d) // SNAP))
+                t = np.arange(1, n + 1) * SNAP * sgn
+                X = ind.pos[k, 0] + (t if axis == 0 else 0 * t)
+                Y = ind.pos[k, 1] + (t if axis == 1 else 0 * t)
+                ok = self._free(k, int(ind.rot[k]), X, Y, others)
+                bad = np.nonzero(~ok)[0]
+                go = int(bad[0]) if len(bad) else n          # maior prefixo todo legal
+                if go:
+                    ind.pos[k, axis] += int(t[go - 1])
+                    o = self.cyo[k][int(ind.rot[k])]
+                    rects[base + k] = (ind.pos[k, 0] + o[0], ind.pos[k, 1] + o[1], ind.pos[k, 0] + o[2], ind.pos[k, 1] + o[3])
         ind.ev = None
         return ind
 
@@ -238,22 +309,49 @@ class Problem:
         return self.legalize(Ind(pos, rot, rng.random(len(self.netnames))), rng)
 
     # ---- avaliação
-    def evaluate(self, ind: Ind, cfg: GAConfig, retries: int = 0) -> Eval:
-        key = ind.pos.tobytes() + ind.rot.tobytes() + np.argsort(ind.key).astype(np.int16).tobytes() + bytes([retries]) + repr((cfg.mode, cfg.alpha, cfg.beta, cfg.max_expand)).encode()
-        hit = self.cache.get(key)
-        if hit is not None:
-            ind.ev = hit
-            return hit
-        pl = self.placements(ind)
-        order = [self.netnames[i] for i in np.argsort(ind.key)]
-        conf = self.conflicts(ind)
-        if conf:   # layout ilegal (legalize não achou lugar): não roteia, conta como todos os pinos abertos
-            tp = sum(len(n.pins) - (0 if n.plane else 1) for n in self.b.nets if len(n.pins) >= (1 if n.plane else 2))
-            res = RouteResult([], [], max(tp, 1), max(tp, 1), [], 0, 0, 0, Rect(0, 0, 1, 1))
-            res.unrouted_est = 100 * self.b.rules.grid * tp
+    def _key(self, ind: Ind, cfg: GAConfig, retries: int) -> bytes:
+        return (ind.pos.tobytes() + ind.rot.tobytes() + np.argsort(ind.key).astype(np.int16).tobytes()
+                + bytes([retries]) + repr((cfg.mode, cfg.alpha, cfg.beta, cfg.max_expand)).encode())
+
+    def _illegal_route(self, conf: int) -> RouteResult:
+        # layout ilegal (legalize não achou lugar): não roteia, conta como todos os pinos abertos
+        tp = sum(len(n.pins) - (0 if n.plane else 1) for n in self.b.nets if len(n.pins) >= (1 if n.plane else 2))
+        res = RouteResult([], [], max(tp, 1), max(tp, 1), [], 0, 0, 0, Rect(0, 0, 1, 1))
+        res.unrouted_est = 100 * self.b.rules.grid * tp
+        return res
+
+    def evaluate_many(self, inds: list, cfg: GAConfig, retries: int = 0) -> list:
+        """Avalia vários indivíduos; os roteamentos ainda não calculados vão em paralelo se houver pool."""
+        todo: dict[bytes, tuple] = {}
+        for ind in inds:
+            key = self._key(ind, cfg, retries)
+            hit = self.cache.get(key)
+            if hit is not None:
+                ind.ev = hit
+            elif key not in todo:
+                pl = self.placements(ind)
+                conf = self.conflicts(ind)
+                order = [self.netnames[i] for i in np.argsort(ind.key)]
+                todo[key] = (pl, order, conf)
+        jobs = [(k, v) for k, v in todo.items() if not v[2]]
+        if self.pool is not None and len(jobs) > 1:
+            routed = self.pool.map(_route_job, [(v[0], v[1], cfg.max_expand, retries) for _, v in jobs], chunksize=1)
         else:
-            res = route(self.b, pl, order, max_expand=cfg.max_expand, retries=retries)
-        self.evals += 1
+            routed = [route(self.b, v[0], v[1], max_expand=cfg.max_expand, retries=retries) for _, v in jobs]
+        res_of = {k: r for (k, _), r in zip(jobs, routed)}
+        for key, (pl, order, conf) in todo.items():
+            res = res_of[key] if not conf else self._illegal_route(conf)
+            self.cache[key] = self._finish(pl, res, conf, cfg)
+            self.evals += 1
+        for ind in inds:
+            if ind.ev is None or ind.ev is not self.cache.get(self._key(ind, cfg, retries)):
+                ind.ev = self.cache[self._key(ind, cfg, retries)]
+        return [i.ev for i in inds]
+
+    def evaluate(self, ind: Ind, cfg: GAConfig, retries: int = 0) -> Eval:
+        return self.evaluate_many([ind], cfg, retries)[0]
+
+    def _finish(self, pl: dict, res: RouteResult, conf: int, cfg: GAConfig) -> Eval:
         full = all_placements(self.b, pl)
         box = None
         for c in self.b.components:
@@ -273,10 +371,7 @@ class Problem:
             f = np.array([area * (1 + cfg.alpha * fo), length + cfg.beta * res.unrouted_est / 1e6, vias], dtype=float)
         else:
             f = np.array([area, length, vias], dtype=float)
-        ev = Eval(area, length, vias, res.open_pins, res.total_pins, f, res, pl, conf)
-        self.cache[key] = ev
-        ind.ev = ev
-        return ev
+        return Eval(area, length, vias, res.open_pins, res.total_pins, f, res, pl, conf)
 
     def proxy(self, ind: Ind) -> tuple[float, float]:
         pl = all_placements(self.b, self.placements(ind))
@@ -385,7 +480,10 @@ def mutate(p: Problem, c: Ind, rng, sigma_mm: float, cfg: GAConfig) -> Ind:
     if rng.random() < cfg.p_compact:  # compactação global
         cen = c.pos.mean(0)
         c.pos = (cen + rng.uniform(0.88, 0.98) * (c.pos - cen)).astype(np.int64)
-    return p.legalize(c, rng)
+    c = p.legalize(c, rng)
+    if cfg.compact_frac and rng.random() < cfg.compact_frac:
+        p.compact(c, rng, strength=rng.uniform(0.3, 1.0))
+    return c
 
 
 def spread(p: Problem, ind: Ind, factor: float, rng) -> Ind:
@@ -430,6 +528,18 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
     P = Problem(board)
     rng = np.random.default_rng(cfg.seed)
     ref = ref or reference_point(board)
+    if cfg.eval_workers > 1:
+        import multiprocessing as mp
+        P.pool = mp.get_context("fork").Pool(cfg.eval_workers, _init_worker, (board,))
+    try:
+        return _run(P, board, cfg, initial, ref, callback, rng)
+    finally:
+        if P.pool is not None:
+            P.pool.close()
+            P.pool = None
+
+
+def _run(P, board, cfg, initial, ref, callback, rng):
     H = History()
     isz = max(cfg.pop // cfg.islands, 4)
     islands: list[list[Ind]] = []
@@ -471,8 +581,8 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
                 H.archive = H.archive[:400]
 
     for pop in islands:
+        P.evaluate_many(pop, cfg)
         for ind in pop:
-            P.evaluate(ind, cfg)
             record(ind)
 
     while P.evals < cfg.max_evals:
@@ -492,8 +602,7 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
                 pr = np.array([P.proxy(k) for k in kids])
                 keep = select(pr, np.zeros(len(kids)), len(pop))
                 kids = [kids[i] for i in keep]
-            for k in kids:
-                P.evaluate(k, cfg)
+            P.evaluate_many(kids, cfg)
             # --- resgate de poucos
             if cfg.rescue_k > 0:
                 cand = [i for i in pop + kids if i.ev and i.ev.open_pins > 0

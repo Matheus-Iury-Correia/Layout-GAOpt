@@ -14,9 +14,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tools import expcache  # noqa: E402
 from engine.ga import GAConfig, best_solution, reference_point, run  # noqa: E402
 from engine.synth import make_chain, make_halfbridge  # noqa: E402
 
+FORCE = False
 VARIANTS = {
     "A_base_deb": dict(mode="deb"),
     "B_penalizado": dict(mode="penalized"),
@@ -25,6 +27,8 @@ VARIANTS = {
     "E_tudo": dict(mode="penalized", rescue_k=2, islands=3, stagnation=4, adaptive_sigma=True),
     # ADR-005: mantém o que aumentou diversidade (penalizado + ilhas + reinício + sigma adaptativo) e soma:
     "F_D+sementes": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed"),
+    "I_F+compacta30": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", compact_frac=0.3),
+    "J_F+compacta70": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", compact_frac=0.7),
     "G_D+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, qd_frac=0.3),
     "H_D+sementes+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", qd_frac=0.3),
 }
@@ -34,8 +38,13 @@ BOARDS = {"halfbridge": lambda: make_halfbridge(), "chain8": lambda: make_chain(
 def one(args):
     board_name, variant, seed, evals, pop = args
     board, pl = BOARDS[board_name]()
-    ref = reference_point(board)
     cfg = GAConfig(pop=pop, max_evals=evals, seed=seed, **VARIANTS[variant])
+    key = expcache.run_key(board_name, cfg)
+    hit = expcache.load(key)
+    if hit is not None and not FORCE:
+        hit = dict(hit, variant=variant, _reuso=True)
+        return hit
+    ref = reference_point(board)
     t = time.time()
     first = {"e": None}
 
@@ -45,12 +54,14 @@ def one(args):
     P, H = run(board, cfg, pl, ref, cb)
     last = H.rows[-1]
     sol = best_solution(P, H)
-    return dict(board=board_name, variant=variant, seed=seed, hv=last["hv"], best_area=last["best_area"],
+    out = dict(board=board_name, variant=variant, seed=seed, hv=last["hv"], best_area=last["best_area"],
                 diversity=last["diversity"], coverage=last["coverage"], feas_frac=last["feas_frac"], first_feasible_eval=first["e"],
                 evals=last["evals"], rescues=last["rescues"], restarts=last["restarts"],
                 drc_violations=None if sol is None else len(sol[3]), floor=P.floor,
                 curve=[(r["evals"], r["hv"], r["best_area"], r["diversity"]) for r in H.rows],
                 secs=round(time.time() - t, 1))
+    expcache.store(key, out)
+    return out
 
 
 if __name__ == "__main__":
@@ -61,11 +72,16 @@ if __name__ == "__main__":
     ap.add_argument("--pop", type=int, default=24)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--variants", default=",".join(VARIANTS))
+    ap.add_argument("--force", action="store_true", help="ignora o cache")
     ap.add_argument("--seed0", type=int, default=0)
     ap.add_argument("--out", default="experiments/ablation.json")
     a = ap.parse_args()
+    FORCE = a.force
     jobs = [(a.board, v, s, a.evals, a.pop) for s in range(a.seed0, a.seed0 + a.seeds) for v in a.variants.split(",")]
     with Pool(a.workers) as p:
         res = p.map(one, jobs, chunksize=1)
     Path(a.out).write_text(json.dumps(res))
-    print("ok", len(res))
+    reuse = sum(1 for r in res if r.get("_reuso"))
+    expcache.registrar(dict(tipo="ablation", board=a.board, variantes=a.variants.split(","), seeds=[a.seed0, a.seed0 + a.seeds - 1],
+                            evals=a.evals, pop=a.pop, reutilizados=reuse, total=len(res), saida=a.out))
+    print(f"ok {len(res)} execuções ({reuse} reutilizadas do cache)")

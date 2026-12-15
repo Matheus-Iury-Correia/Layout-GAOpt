@@ -12,7 +12,7 @@ t = time.time()
 ref = reference_point(b, n=12)
 t_ref = time.time() - t
 t = time.time()
-P, H = run(b, GAConfig(pop=24, max_evals=evals, seed=0, **VARIANTS[variant]), pl, ref)
+P, H = run(b, GAConfig(pop=24, max_evals=evals, seed=0, eval_workers=2, **VARIANTS[variant]), pl, ref)
 dt = time.time() - t
 sol = best_solution(P, H)
 print(json.dumps(dict(variant=variant, evals=P.evals, secs=round(dt, 1), secs_per_eval=round(dt / P.evals, 2),
