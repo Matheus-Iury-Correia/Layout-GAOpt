@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from engine.model import ROUTABLE, Board, Layout, Placement, Rect, all_placements, courtyard, pad_net_map, pad_rect
+from engine.model import Board, Layout, Placement, Rect, all_placements, courtyard, pad_net_map, pad_rect
 
 
 @dataclass(frozen=True)
@@ -33,14 +33,14 @@ def copper_items(board: Board, layout: Layout):
         p = full[c.ref]
         for pd in c.fp.pads:
             net = nm.get((c.ref, pd.name), f"~{c.ref}.{pd.name}")
-            lays = ROUTABLE if pd.thru else ((0,) if p.layer == 0 else (3,))
+            lays = board.rules.layers if pd.thru else ((0,) if p.layer == 0 else (3,))
             for ly in lays:
                 out.append((net, cls.get(net, board.rules.default_class), ly, pad_rect(pd, p), "pad", f"{c.ref}.{pd.name}"))
     for k, t in enumerate(layout.tracks):
         out.append((t.net, cls.get(t.net, board.rules.default_class), t.layer, _seg_rect(t), "track", f"T{k}"))
     for k, v in enumerate(layout.vias):
         r = Rect(v.at[0] - v.dia // 2, v.at[1] - v.dia // 2, v.at[0] - v.dia // 2 + v.dia, v.at[1] - v.dia // 2 + v.dia)
-        for ly in ROUTABLE:
+        for ly in board.rules.layers:
             out.append((v.net, cls.get(v.net, board.rules.default_class), ly, r, "via", f"V{k}"))
     return out
 
@@ -84,7 +84,7 @@ def check(board: Board, layout: Layout, outline: Rect | None = None) -> list[Vio
                                          f"{ia[3].gap(ib[3])/1e6:.3f} mm < {need/1e6:.3f}"))
     # --- trilhas e vias
     cls_of = {n.name: n.cls for n in board.nets}
-    plane_of = {n.name: n.plane for n in board.nets}
+    plane_of = {n.name: R.is_plane(n) for n in board.nets}
     for k, t in enumerate(layout.tracks):
         want = R.net_width(cls_of.get(t.net, R.default_class), plane_of.get(t.net, False))
         if t.width < R.min_width:
@@ -111,7 +111,7 @@ def check(board: Board, layout: Layout, outline: Rect | None = None) -> list[Vio
     # --- conectividade (união-busca sobre cobre da mesma rede que se toca/sobrepõe na mesma camada)
     for n in board.nets:
         pins = [(r, p) for r, p in n.pins]
-        if n.plane:
+        if R.is_plane(n):
             for r, p in pins:
                 pr = pad_rect(board.comp(r).fp.pads[[q.name for q in board.comp(r).fp.pads].index(p)], full[r])
                 if not any(v.net == n.name and pr.inflate(1_000_000).intersects(Rect(v.at[0] - 1, v.at[1] - 1, v.at[0] + 1, v.at[1] + 1))

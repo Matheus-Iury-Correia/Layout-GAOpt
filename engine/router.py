@@ -15,7 +15,6 @@ import numpy as np
 from engine.model import (ROUTABLE, Board, Placement, Rect, all_placements, courtyard, pad_net_map,
                           pad_rect)
 
-LAYERS = ROUTABLE  # índice de grade 0,1,2 -> camadas 0,2,3
 
 
 @dataclass(frozen=True)
@@ -99,6 +98,10 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
                 window: Rect | None) -> RouteResult:
     rules = board.rules
     g = rules.grid
+    LAYERS = rules.layers            # índice de grade -> camada física
+    NL = len(LAYERS)
+    ALL = tuple(range(NL))
+    BOT = LAYERS.index(3) if 3 in LAYERS else NL - 1
     full = all_placements(board, pl)
     win = window or window_for(board, pl)
     ox, oy = win.x0, win.y0
@@ -112,13 +115,13 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
         p = full[c.ref]
         for pd in c.fp.pads:
             r = pad_rect(pd, p)
-            lay = (0, 1, 2) if pd.thru else ((0,) if p.layer == 0 else (2,))
+            lay = ALL if pd.thru else ((0,) if p.layer == 0 else (BOT,))
             net = net_of.get((c.ref, pd.name))
             items.append(_Item(net or f"~{c.ref}.{pd.name}", cls_of.get(net, rules.default_class), lay, r))
             if net:
                 pins[net].append((r, lay))
     for k in board.blocked:  # keepout: cobre fantasma de rede inexistente
-        items.append(_Item("~keepout", rules.default_class, (0, 1, 2), k))
+        items.append(_Item("~keepout", rules.default_class, ALL, k))
 
     tracks: list[Track] = []
     vias: list[Via] = []
@@ -131,7 +134,7 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
     nets = {n.name: n for n in board.nets}
 
     def paint(net: str, cls: str, radius: int, for_via: bool) -> list[np.ndarray]:
-        masks = [np.zeros((ny, nx), dtype=bool) for _ in LAYERS]
+        masks = [np.zeros((ny, nx), dtype=bool) for _ in ALL]
         for it in items:
             if it.net == net:
                 continue
@@ -188,7 +191,7 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
             gcur = gs[s]
             if s in goal_cells and not plane_goal:
                 break
-            if plane_goal and li == 3:
+            if plane_goal and li == NL:
                 break
             if f - (0 if plane_goal else (abs(i - tx) + abs(j - ty))) > gcur:
                 continue
@@ -196,7 +199,7 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
             if exp > max_expand:
                 expansions += exp
                 return None
-            if li == 3:
+            if li == NL:
                 continue
             for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 a, b = i + di, j + dj
@@ -210,14 +213,14 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
                         cnt += 1
             if via_ok[j, i]:
                 if plane_goal and li == 0:
-                    t = (3, i, j)       # estado "plano" (cada via curta ao L1)
+                    t = (NL, i, j)       # estado "plano" (cada via curta ao L1)
                     ng = gcur + via_cost
                     if ng < gs.get(t, 1 << 30):
                         gs[t] = ng
                         par[t] = s
                         heapq.heappush(h, (ng, cnt, t))
                         cnt += 1
-                for lj in range(3):
+                for lj in ALL:
                     if lj != li and not blk[lj][j, i]:
                         t = (lj, i, j)
                         ng = gcur + via_cost
@@ -243,16 +246,16 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
         run_start = None
         for k in range(len(path) - 1):
             (l0, i0, j0), (l1, i1, j1) = path[k], path[k + 1]
-            if l1 == 3 or l0 != l1:
+            if l1 == NL or l0 != l1:
                 vias.append(Via(net, center(i0, j0), cr.via_drill, cr.via_dia))
-                items.append(_Item(net, cls, (0, 1, 2), Rect(*(lambda c: (c[0] - cr.via_dia // 2, c[1] - cr.via_dia // 2,
+                items.append(_Item(net, cls, ALL, Rect(*(lambda c: (c[0] - cr.via_dia // 2, c[1] - cr.via_dia // 2,
                                                                     c[0] - cr.via_dia // 2 + cr.via_dia,
                                                                     c[1] - cr.via_dia // 2 + cr.via_dia))(center(i0, j0))), True))
         # trilhas: agrupa passos colineares na mesma camada
         k = 0
         while k < len(path) - 1:
             l0, i0, j0 = path[k]
-            if path[k + 1][0] != l0 or path[k + 1][0] == 3:
+            if path[k + 1][0] != l0 or path[k + 1][0] == NL:
                 k += 1
                 continue
             k2 = k + 1
@@ -271,17 +274,18 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
 
     for name in order:
         net = nets.get(name)
-        if net is None or len(pins[name]) < (1 if net.plane else 2):
+        isplane = rules.is_plane(net) if net is not None else False
+        if net is None or len(pins[name]) < (1 if isplane else 2):
             continue
         cls = net.cls
         cr = rules.rule(cls)
-        wnet = rules.net_width(cls, net.plane)
+        wnet = rules.net_width(cls, isplane)
         blk = paint(name, cls, wnet // 2, False)
         vblk = paint(name, cls, cr.via_dia // 2, True)
-        via_ok = ~(vblk[0] | vblk[1] | vblk[2])
+        via_ok = ~np.logical_or.reduce(vblk)
         pl_pins = pins[name]
-        total_pins += len(pl_pins) if net.plane else len(pl_pins) - 1
-        if net.plane:
+        total_pins += len(pl_pins) if isplane else len(pl_pins) - 1
+        if isplane:
             failed = 0
             for r, lay in pl_pins:
                 src = terminals(r, lay, blk)

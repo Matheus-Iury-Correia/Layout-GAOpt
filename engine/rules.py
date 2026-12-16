@@ -34,6 +34,8 @@ class Rules:
     component_gap: int = 200_000        # folga mínima entre courtyards (componentes "colados")
     route_margin: int = 2_000_000       # janela de roteamento além dos courtyards
     via_cost: int = 8
+    layers: tuple[int, ...] = (0, 2, 3)   # camadas de cobre roteáveis (físicas: 0 TOP, 2 INNER2, 3 BOTTOM)
+    ground_plane: bool = True             # L1 = plano de GND (False: GND roteado como rede comum)
     width_override_power: int | None = None
 
     def rule(self, cls: str) -> ClassRule:
@@ -59,6 +61,9 @@ class Rules:
         d = dict(self.classes)
         d[name] = replace(d.get(name, ClassRule()), **kw)
         return replace(self, classes=tuple(d.items()))
+
+    def is_plane(self, net) -> bool:
+        return bool(net.plane and self.ground_plane)
 
     def cells(self, nm: int) -> int:
         return -(-nm // self.grid)

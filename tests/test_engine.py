@@ -304,3 +304,25 @@ def test_experiment_cache_key_semantics():
     assert run_key("halfbridge", a) != run_key("halfbridge", GAConfig(seed=2, mode="penalized"))
     assert run_key("halfbridge", a) != run_key("chain8", a)
     assert run_key("halfbridge", a) != run_key("halfbridge", GAConfig(seed=1, mode="penalized", compact_frac=0.7))
+
+
+def test_reproducible_across_processes():
+    """Regressão L-07: a mesma semente deve dar o mesmo resultado em processos com PYTHONHASHSEED diferentes."""
+    import subprocess, sys
+    code = ("from engine.synth import make_halfbridge\nfrom engine.ga import *\n"
+            "b,pl=make_halfbridge(); ref=(720.0,220.0)\n"
+            "P,H=run(b,GAConfig(pop=8,max_evals=40,seed=1,seed_mode='mixed',mode='penalized'),pl,ref)\n"
+            "print([r['best_area'] for r in H.rows])")
+    outs = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                           env={"PYTHONHASHSEED": str(h), "PATH": "/usr/bin:/bin", "PYTHONPATH": "."}).stdout for h in (1, 2)}
+    assert len(outs) == 1 and "[" in outs.pop()
+
+
+def test_layer_stacks_route_and_pass_drc():
+    from dataclasses import replace as rp
+    b, pl = hb_layout()
+    for kw in (dict(layers=(0, 3), ground_plane=False), dict(layers=(0, 3), ground_plane=True)):
+        b2 = rp(b, rules=rp(b.rules, **kw))
+        r = route(b2, pl)
+        assert {t.layer for t in r.tracks} <= set(kw["layers"])
+        assert check(b2, Layout(pl, r.tracks, r.vias)) == [] or not r.complete

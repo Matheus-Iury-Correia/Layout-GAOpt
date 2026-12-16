@@ -103,6 +103,7 @@ class Problem:
             refs = {r for r, _ in n.pins}
             for r in refs & set(self.mov):
                 self.partners[r] |= refs - {r}
+        self.partners = {r: sorted(v) for r, v in self.partners.items()}   # ordem estável entre processos
         fixed_pl = {c.ref: c.fixed for c in board.components if c.fixed is not None}
         self.fixed_cy = [courtyard(board, board.comp(r), p) for r, p in fixed_pl.items()]
         self.floor = sum(courtyard(board, board.comp(r), Placement(0, 0, 0)).area for r in self.mov) / 1e12 \
@@ -315,7 +316,8 @@ class Problem:
 
     def _illegal_route(self, conf: int) -> RouteResult:
         # layout ilegal (legalize não achou lugar): não roteia, conta como todos os pinos abertos
-        tp = sum(len(n.pins) - (0 if n.plane else 1) for n in self.b.nets if len(n.pins) >= (1 if n.plane else 2))
+        pl_ = self.b.rules.is_plane
+        tp = sum(len(n.pins) - (0 if pl_(n) else 1) for n in self.b.nets if len(n.pins) >= (1 if pl_(n) else 2))
         res = RouteResult([], [], max(tp, 1), max(tp, 1), [], 0, 0, 0, Rect(0, 0, 1, 1))
         res.unrouted_est = 100 * self.b.rules.grid * tp
         return res
@@ -552,7 +554,7 @@ def _run(P, board, cfg, initial, ref, callback, rng):
     patt = [cfg.p_attract * (0.5 + i) if cfg.islands > 1 else cfg.p_attract for i in range(cfg.islands)]
     best_score = [np.inf] * cfg.islands
     stall = [0] * cfg.islands
-    snap_at = {0, 2, 5, 10, 20, 40}
+    snap_at = {1, 2, 5, 10, 20, 40}
     gen = 0
 
     def vec(ev: Eval) -> np.ndarray:
