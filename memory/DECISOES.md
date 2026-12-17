@@ -37,6 +37,10 @@ sem fato novo (coluna "Só reabrir se").
 | E-15 | Sementes analíticas (posicionamento quadrático + espalhamento por postos + rotação por pads; `analytic_frac=0.4`) | sementes sozinhas: ponte completa área mediana 1324 vs 1803 mm², HPWL 783 vs 991, 100 % legais, 83 ms/semente. No GA: meia ponte HV 0,535 vs 0,539 (p 0,71); ponte completa 2 sem.: área 989/902 (P), 947/947 (Q = P+RUDY) vs 1005/890 (K), HV médio 0,248 (P), 0,274 (Q) vs 0,267 (K) | **INCONCLUSIVO** no GA (sementes melhores, ganho final dentro do ruído de ±50 mm²), fica como opção | testar com orçamento maior e ≥ 3 sementes; sementes boas podem ser perdidas pelo operador de mutação |
 | E-16 | Camadas como variável de decisão | **REJEITADO pelo autor**: o número de camadas é varredura paramétrica fora do otimizador (`tools/camadas.py`) | não implementar |
 
+| E-17 | R4 limpeza geométrica (`engine/cleanup.py`: fundir colineares, podar pontas, remover vias sem troca de camada) em 8 layouts apertados completos | só funde segmentos (trilhas 410→403 e 2260→2238); comprimento e vias não mudam; DRC 0 | **RESULTADO NEGATIVO** (o roteador não deixa cobre morto); mantida como utilitário seguro | — |
+| E-18 | R4 polimento com custo de via × 3/6 e aceitação por dominância de Pareto (`polish_via`) | layouts apertados: meia ponte comprimento −0,1 a −0,5 %, vias 0 a −1 %; ponte completa −2,7 % comprimento, −2 % vias; arquivo real do GA: 0 % (meia ponte, 5 soluções) e −1,0 % comprimento (ponte completa, 2 soluções); DRC 0 | **DESCARTADO** como padrão; `refine()` fica como passo final opcional | ganho real está na ordem das redes (R2) e na camada preferida (R3), não na limpeza |
+| E-19 | Custo de via na passada principal (4/8/16/32), 10 layouts meia ponte e 6 da ponte completa | é um botão de compromisso: meia ponte comprimento 1055→1201 mm e vias 210→179. Na ponte completa, via mais cara perde conexões (completos 5/6 → 3/6) | **INFORMATIVO**: não é ganho grátis; candidato a parâmetro da varredura paramétrica | decidir junto com R3 |
+
 ## Bugs e lições (não repetir)
 | ID | Lição |
 |---|---|
@@ -60,7 +64,7 @@ sem fato novo (coluna "Só reabrir se").
 | P-02 | Busca por novidade como objetivo de seleção |
 | P-03 | ~~Slide de evolução do circuito~~ — **adiado pelo autor** (fora da PoC; retomar no desenvolvimento completo) |
 | P-04 | Bateria na ponte completa com ≥ 3 sementes (hoje só um teste de tempo e uma semente por pilha) |
-| P-05 | Etapa R: negociação de congestionamento e rip-up feitos; falta limpeza (R4) e direção preferida (R3) — `docs/PLANO_ROTEAMENTO_E_CAMADAS.md` |
+| P-05 | Etapa R: rip-up/negociação feitos, limpeza (R4) feita e sem ganho (E-17/E-18); falta direção preferida por camada (R3) e ordem das redes (R2) — `docs/PLANO_ROTEAMENTO_E_CAMADAS.md` |
 | P-06 | Menor pilha de camadas por solução / compactação de camadas / camadas como objetivo |
 | P-07 | ~~Pré-triagem por roteabilidade~~ — **implementada e inconclusiva** (E-14) |
 | P-08 | ~~Sementes analíticas~~ — **implementadas e inconclusivas** (E-15); posicionamento nas duas faces segue pendente |

@@ -394,3 +394,21 @@ def test_rudy_proxy_has_third_objective_and_is_finite():
     a, h, c = P.proxy(ind, cong=True)
     assert a > 0 and h > 0 and c >= 0 and np.isfinite(c)
     assert len(P.proxy(ind)) == 2
+
+
+def test_cleanup_and_pareto_polish_never_worsen_and_keep_drc():
+    from engine.cleanup import cleanup, refine
+    b, lays = _tight_layouts(6, seed=7)
+    for pl, order in lays:
+        r = route(b, pl, order, ripup=40)
+        if not r.complete:
+            continue
+        tr, vi = cleanup(b, pl, r.tracks, r.vias)
+        ln = lambda ts: sum(abs(t.a[0] - t.b[0]) + abs(t.a[1] - t.b[1]) for t in ts)  # noqa: E731
+        assert ln(tr) <= ln(r.tracks) and len(vi) <= len(r.vias)
+        assert check(b, Layout(pl, tr, vi)) == []
+        out = refine(b, pl, order)
+        assert out is not None
+        r2, tr2, vi2 = out
+        assert ln(tr2) <= ln(r.tracks) and len(vi2) <= len(r.vias)
+        assert check(b, Layout(pl, tr2, vi2)) == []

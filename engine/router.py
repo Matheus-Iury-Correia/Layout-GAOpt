@@ -145,6 +145,7 @@ class _Session:
         self.soft_attempts = 0
         self._via_ok = None
         self._drill = 0
+        self.via_cost = rules.via_cost
 
     # ---------- máscaras ----------
     def _edge(self, radius: int) -> np.ndarray:
@@ -471,7 +472,7 @@ class _Session:
             for r, lay in pl_pins:
                 per, vper, cost, vextra = ctx()
                 src = self.terminals(r, lay, blk)
-                path = self.search(src, set(), blk, via_ok, True, 0, 0, rules.via_cost, cost, vextra) if src else None
+                path = self.search(src, set(), blk, via_ok, True, 0, 0, self.via_cost, cost, vextra) if src else None
                 if path is None:
                     ns.open += 1
                     ns.unrouted += 4 * g
@@ -501,7 +502,7 @@ class _Session:
             if goal:
                 per, vper, cost, vextra = ctx()
                 gi = ((cent[k][0] - self.ox) // g, (cent[k][1] - self.oy) // g)
-                path = self.search(list(tree), goal, blk, via_ok, False, gi[0], gi[1], rules.via_cost, cost, vextra)
+                path = self.search(list(tree), goal, blk, via_ok, False, gi[0], gi[1], self.via_cost, cost, vextra)
             if path is None:
                 ns.open += 1
                 t = min(in_tree, key=lambda q: abs(cent[k][0] - cent[q][0]) + abs(cent[k][1] - cent[q][1]))
@@ -562,15 +563,20 @@ class _Session:
         if any(s.pending for s in self.states.values()) or (self._est_open(), self._est_cost()) > best:
             self._restore(best_snap)
 
-    def polish(self, order: list[str]) -> None:
-        via_w = self.rules.via_cost * self.g
-        for n in sorted((x for x in order if x in self.states), key=lambda x: -self.states[x].length):
+    def polish(self, order: list[str], via_mult: float = 1.0) -> None:
+        """Refaz cada rede completa com as demais fixas e `via_cost × via_mult`. Aceita se o resultado
+        não piora comprimento nem número de vias e melhora um deles (dominância de Pareto)."""
+        base = self.rules.via_cost
+        for n in sorted((x for x in order if x in self.states), key=lambda x: -len(self.states[x].vias)):
             old = self.states[n]
             if old.open or old.pending or not old.tracks:
                 continue
+            self.via_cost = max(1, int(round(base * via_mult)))
             ok, _ = self.route_net(n)
+            self.via_cost = base
             new = self.states[n]
-            if ok and new.length + len(new.vias) * via_w < old.length + len(old.vias) * via_w:
+            lv, nv = len(old.vias), len(new.vias)
+            if ok and new.length <= old.length and nv <= lv and (new.length < old.length or nv < lv):
                 continue
             self._clear(n)
             self.copper[n] = old.items
@@ -598,11 +604,11 @@ class _Session:
 
 def route(board: Board, pl: dict[str, Placement], order: list[str] | None = None, *,
           max_expand: int = 40_000, retries: int = 0, window: Rect | None = None,
-          ripup: int = 0, polish: int = 0) -> RouteResult:
+          ripup: int = 0, polish: int = 0, polish_via: float = 1.0) -> RouteResult:
     best: RouteResult | None = None
     order = list(order) if order else [n.name for n in board.nets]
     for attempt in range(retries + 1):
-        res = _route_once(board, pl, order, max_expand, window, ripup, polish)
+        res = _route_once(board, pl, order, max_expand, window, ripup, polish, polish_via)
         if best is None or res.open_pins < best.open_pins:
             best = res
         if res.complete or attempt == retries:
@@ -614,12 +620,12 @@ def route(board: Board, pl: dict[str, Placement], order: list[str] | None = None
 
 
 def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_expand: int,
-                window: Rect | None, ripup: int = 0, polish: int = 0) -> RouteResult:
+                window: Rect | None, ripup: int = 0, polish: int = 0, polish_via: float = 1.0) -> RouteResult:
     S = _Session(board, pl, max_expand, window)
     for name in order:
         S.route_net(name)
     if ripup:
         S.ripup_loop(order, ripup)
     for _ in range(polish):
-        S.polish(order)
+        S.polish(order, polish_via)
     return S.result(order)
