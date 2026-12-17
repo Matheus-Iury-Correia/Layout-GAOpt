@@ -45,10 +45,12 @@ class GAConfig:
     p_compact: float = 0.2
     sigma_mm: float = 2.0
     oversample: int = 2
+    prescreen: str = "area_hpwl"   # "area_hpwl" | "rudy" (3º objetivo: congestionamento estimado, sem rotear)
     max_expand: int = 40_000
     ripup: int = 0                # tentativas de rip-up/negociação por roteamento (0 = guloso puro); só age se houver falha
     polish: int = 0               # passadas de polimento (refaz cada rede com as demais fixas) em redes completas
     eval_workers: int = 1         # processos para os roteamentos de cada lote (1 = sequencial)
+    analytic_frac: float = 0.0    # fração das sementes "mixed" vinda do posicionamento quadrático
     seed_mode: str = "random"    # "random" | "mixed" (aleatório + força + prateleiras + perturbação)
     compact_frac: float = 0.0     # fração de filhos que passam por compactação local (gravidade em direção ao centro)
     qd_frac: float = 0.0          # fração de pais sorteados do arquivo de nichos (qualidade-diversidade)
@@ -95,6 +97,7 @@ def _route_job(a):
 class Problem:
     def __init__(self, board: Board):
         self.b = board
+        self.analytic_frac = 0.0
         self.mov = list(board.movable)
         self.n = len(self.mov)
         self.netnames = [n.name for n in board.nets]
@@ -274,6 +277,86 @@ class Problem:
             - (pos.max(0) + pos.min(0)) // 2
         return self.legalize(Ind(pos, rot, rng.random(len(self.netnames))), rng)
 
+    def analytic_ind(self, rng: np.random.Generator, boost: float = 1.0) -> Ind:
+        """Semente analítica (posicionamento quadrático, como no estágio global de PA-ICM/RePlAce).
+        1) minimiza a soma de pesos × distância² entre peças (modelo de clique 1/(k-1) por rede; peças fixas são
+           âncoras; pesos sorteados em torno de 1, redes de potência mais pesadas, planos de GND ~0);
+        2) espalha por postos em cada eixo para uma caixa de razão de aspecto e folga sorteadas;
+        3) escolhe a rotação de cada peça que minimiza a distância dos seus pads ao centroide dos parceiros;
+        4) `legalize` resolve o que sobrar."""
+        n, mov, idx = self.n, self.mov, {r: k for k, r in enumerate(self.mov)}
+        L = np.zeros((n, n))
+        bx, by = np.zeros(n), np.zeros(n)
+        fixed = {c.ref: (c.fixed.x, c.fixed.y) for c in self.b.components if c.fixed is not None}
+        for net in self.b.nets:
+            refs = sorted({r for r, _ in net.pins})
+            if len(refs) < 2 or self.b.rules.is_plane(net):
+                continue
+            w = float(np.exp(rng.normal(0, 0.4))) / (len(refs) - 1)
+            if self.netcls.get(net.name) == "power":
+                w *= rng.uniform(1.0, 3.0)
+            for a in range(len(refs)):
+                for c in range(a + 1, len(refs)):
+                    ra, rc = refs[a], refs[c]
+                    ia, ic = idx.get(ra), idx.get(rc)
+                    if ia is not None and ic is not None:
+                        L[ia, ia] += w; L[ic, ic] += w; L[ia, ic] -= w; L[ic, ia] -= w
+                    elif ia is not None and rc in fixed:
+                        L[ia, ia] += w; bx[ia] += w * fixed[rc][0]; by[ia] += w * fixed[rc][1]
+                    elif ic is not None and ra in fixed:
+                        L[ic, ic] += w; bx[ic] += w * fixed[ra][0]; by[ic] += w * fixed[ra][1]
+        cx = (self.b.region.x0 + self.b.region.x1) / 2
+        cy = (self.b.region.y0 + self.b.region.y1) / 2
+        eps = 1e-3 * (np.trace(L) / n + 1e-9) + 1e-9
+        L += eps * np.eye(n)
+        bx += eps * cx
+        by += eps * cy
+        sx, sy = np.linalg.solve(L, bx), np.linalg.solve(L, by)
+        # espalhamento por postos: mantém a ordem relativa da solução quadrática
+        slack, aspect = rng.uniform(1.5, 2.3) * boost, rng.uniform(0.7, 1.8)
+        area = self.floor * 1e12 * slack
+        W = (area * aspect) ** 0.5
+        Hh = area / W
+        lam = rng.uniform(0.6, 1.0)          # mistura entre a solução original reescalada e a espalhada por postos
+
+        def spread_axis(v, span, centre):
+            rank = np.argsort(np.argsort(v + rng.normal(0, 1e-3 * (np.ptp(v) + 1), n)))
+            uni = (rank + 0.5) / n - 0.5
+            raw = (v - v.mean()) / (np.ptp(v) + 1e-9)
+            return centre + span * (lam * uni + (1 - lam) * raw)
+        pos = np.stack([spread_axis(sx, W, cx), spread_axis(sy, Hh, cy)], 1).astype(np.int64)
+        rot = rng.integers(0, 4, n)
+        # rotação: aproxima cada pad do centroide dos outros componentes da sua rede
+        cen = {r: (float(pos[k, 0]), float(pos[k, 1])) for r, k in idx.items()}
+        cen.update({r: (float(x), float(y)) for r, (x, y) in fixed.items()})
+        plane_nets = {net.name for net in self.b.nets if self.b.rules.is_plane(net)}
+        netcomps = {net.name: sorted({r for r, _ in net.pins}) for net in self.b.nets}
+        for k, r in enumerate(mov):
+            comp = self.b.comp(r)
+            tg = {}
+            for pd in comp.fp.pads:
+                nn = self.nm.get((r, pd.name))
+                if nn and nn not in plane_nets:
+                    oth = [cen[q] for q in netcomps[nn] if q != r and q in cen]
+                    if oth:
+                        tg[pd.name] = (sum(o[0] for o in oth) / len(oth), sum(o[1] for o in oth) / len(oth))
+            if not tg:
+                continue
+            best, bc = [], None
+            for ro in range(4):
+                plc = Placement(int(pos[k, 0]), int(pos[k, 1]), 90 * ro)
+                c = 0.0
+                for pd in comp.fp.pads:
+                    if pd.name in tg:
+                        pr = pad_rect(pd, plc)
+                        c += abs((pr.x0 + pr.x1) / 2 - tg[pd.name][0]) + abs((pr.y0 + pr.y1) / 2 - tg[pd.name][1])
+                if bc is None or c < bc - 1:
+                    best, bc = [ro], c
+                elif abs(c - bc) <= 1:
+                    best.append(ro)
+            rot[k] = int(rng.choice(best))
+        return self.legalize(Ind(pos, rot, rng.random(len(self.netnames))), rng)
+
     def seed_ind(self, rng: np.random.Generator, initial: dict | None) -> Ind:
         for _ in range(4):   # sementes ilegais são refeitas
             ind = self._seed_once(rng, initial)
@@ -283,6 +366,15 @@ class Problem:
 
     def _seed_once(self, rng: np.random.Generator, initial: dict | None) -> Ind:
         u = rng.random()
+        af = self.analytic_frac
+        if af > 0:
+            if u < af:
+                for t in range(8):      # folga cresce até o legalize achar lugar para todas as peças
+                    ind = self.analytic_ind(rng, 1.0 + 0.2 * t)
+                    if not self.conflicts(ind):
+                        break
+                return ind
+            u = (u - af) / (1 - af)          # o resto segue as proporções de "mixed"
         if u < 0.25:
             return self.random_ind(rng)
         if u < 0.50:
@@ -378,20 +470,44 @@ class Problem:
             f = np.array([area, length, vias], dtype=float)
         return Eval(area, length, vias, res.open_pins, res.total_pins, f, res, pl, conf)
 
-    def proxy(self, ind: Ind) -> tuple[float, float]:
+    def proxy(self, ind: Ind, cong: bool = False) -> tuple:
+        """Estimativas baratas (sem rotear): (área, HPWL[, congestionamento RUDY])."""
         pl = all_placements(self.b, self.placements(ind))
         box = None
         for c in self.b.components:
             r = courtyard(self.b, c, pl[c.ref])
             box = r if box is None else box.union(r)
         hp = 0.0
+        boxes = []
         for n in self.b.nets:
             pts = [pad_rect(next(p for p in self.b.comp(r).fp.pads if p.name == pn), pl[r]) for r, pn in n.pins]
             if len(pts) > 1:
                 xs = [(p.x0 + p.x1) / 2 for p in pts]
                 ys = [(p.y0 + p.y1) / 2 for p in pts]
                 hp += (max(xs) - min(xs) + max(ys) - min(ys)) / 1e6
-        return box.area / 1e12, hp
+                boxes.append((min(xs), min(ys), max(xs), max(ys), n.cls))
+        if not cong:
+            return box.area / 1e12, hp
+        return box.area / 1e12, hp, self.rudy(box, boxes)
+
+    def rudy(self, box: Rect, boxes: list, cell_mm: float = 0.5) -> float:
+        """Congestionamento estilo RUDY (Rectangular Uniform wire DensitY): cada rede espalha
+        (w+h)/(w·h) de fio por mm² na sua caixa; capacidade da célula = camadas × área / passo da trilha.
+        Devolve a soma do excesso quadrático de utilização acima de 50 %, em unidades de célula."""
+        c = int(cell_mm * 1e6)
+        x0, y0 = box.x0 - c, box.y0 - c
+        nx, ny = (box.w + 2 * c) // c + 1, (box.h + 2 * c) // c + 1
+        dem = np.zeros((ny, nx))
+        r_ = self.b.rules
+        for (ax, ay, bx, by, cls) in boxes:
+            w, h = max(bx - ax, c / 2) / 1e6, max(by - ay, c / 2) / 1e6
+            wire = (r_.rule(cls).width + r_.clearance(cls, cls)) / 1e6      # mm de passo ocupado por fio
+            dens = wire * (w + h) / (w * h)                                   # fração de área ocupada
+            i0, i1 = int((ax - x0) // c), int((bx - x0) // c) + 1
+            j0, j1 = int((ay - y0) // c), int((by - y0) // c) + 1
+            dem[j0:j1, i0:i1] += dens
+        util = dem / max(len(r_.layers), 1)
+        return float((np.maximum(util - 0.5, 0) ** 2).sum())
 
 
 # ---------------- NSGA-II
@@ -549,6 +665,7 @@ def _run(P, board, cfg, initial, ref, callback, rng):
     isz = max(cfg.pop // cfg.islands, 4)
     islands: list[list[Ind]] = []
     for i in range(cfg.islands):
+        P.analytic_frac = cfg.analytic_frac if cfg.seed_mode == "mixed" else 0.0
         pop = [P.seed_ind(rng, initial) if cfg.seed_mode == "mixed" else P.random_ind(rng) for _ in range(isz)]
         if i == 0 and initial is not None:
             pop[0] = P.from_placements(initial, rng)
@@ -604,7 +721,7 @@ def _run(P, board, cfg, initial, ref, callback, rng):
                     a = qd[cells[int(rng.integers(0, len(cells)))]]
                 kids.append(mutate(P, crossover(P, a, b, rng), rng, sigma[isl], cfgi))
             if cfg.oversample > 1:
-                pr = np.array([P.proxy(k) for k in kids])
+                pr = np.array([P.proxy(k, cong=cfg.prescreen == "rudy") for k in kids])
                 keep = select(pr, np.zeros(len(kids)), len(pop))
                 kids = [kids[i] for i in keep]
             P.evaluate_many(kids, cfg)

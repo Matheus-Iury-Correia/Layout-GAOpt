@@ -33,6 +33,10 @@ sem fato novo (coluna "Só reabrir se").
 | E-12 | `K_J+ripup` vs J (meia ponte, 6 sementes, 400 rot.) | HV 0,514→0,539 (p=0,066), área 232→226, factíveis 92→100 %. Ponte completa (1 sem.): factíveis 12,5→100 %, área 1100→973 mm², +50 % tempo/avaliação | **ADOTADO** (config padrão do GA passa a incluir `ripup=40`) | confirmar com ≥ 3 sementes (P-04) |
 | E-13 | Polimento (`polish=1/2`, refaz cada rede com as demais fixas) | sem ganho de HV (0,541 vs 0,539) nem de comprimento relevante; custa 2× tempo | **DESCARTADO** como padrão (continua disponível) | só reavaliar com roteador que mude a ordem das redes |
 
+| E-14 | Pré-triagem com 3º objetivo RUDY (`prescreen="rudy"`) + oversample 3 (MIT: roteabilidade além de HPWL) | meia ponte 6 sem.: HV 0,534 (M) / 0,542 (N) vs 0,539 (K), p ≥ 0,53, diversidade 3,64 com RUDY. Ponte completa 2 sem.: área 925/890 (M) vs 1005/890 (K), HV 0,241/0,266 vs 0,244/0,290. Correlação de Spearman RUDY×dificuldade ≈ 0,3 (área tem sinal oposto) | **INCONCLUSIVO**, fica como opção desligada | repetir com ≥ 3 sementes na ponte completa (P-04) |
+| E-15 | Sementes analíticas (posicionamento quadrático + espalhamento por postos + rotação por pads; `analytic_frac=0.4`) | sementes sozinhas: ponte completa área mediana 1324 vs 1803 mm², HPWL 783 vs 991, 100 % legais, 83 ms/semente. No GA: meia ponte HV 0,535 vs 0,539 (p 0,71); ponte completa 2 sem.: área 989/902 (P), 947/947 (Q = P+RUDY) vs 1005/890 (K), HV médio 0,248 (P), 0,274 (Q) vs 0,267 (K) | **INCONCLUSIVO** no GA (sementes melhores, ganho final dentro do ruído de ±50 mm²), fica como opção | testar com orçamento maior e ≥ 3 sementes; sementes boas podem ser perdidas pelo operador de mutação |
+| E-16 | Camadas como variável de decisão | **REJEITADO pelo autor**: o número de camadas é varredura paramétrica fora do otimizador (`tools/camadas.py`) | não implementar |
+
 ## Bugs e lições (não repetir)
 | ID | Lição |
 |---|---|
@@ -46,6 +50,7 @@ sem fato novo (coluna "Só reabrir se").
 | L-07 | Resultados variavam entre processos porque a ordem de um `set` de strings (parceiros de rede) dependia de `PYTHONHASHSEED`. Agora ordenado; `RESULT_COMPAT=3`; teste `test_reproducible_across_processes`. Resultados antigos do cache são amostras válidas, não reproduzíveis bit a bit. |
 | L-08 | Router com camadas configuráveis (`Rules.layers`, `ground_plane`): com o padrão a saída é idêntica à anterior (conferido em 6 layouts com PYTHONHASHSEED fixo). |
 
+| L-10 | Dois bugs de DRC só vistos em layouts apertados: via da MESMA rede a < furo + hole_gap (dentro de um caminho do A*) e GND ligado por trilha a via distante (DRC antigo exigia via a < 1 mm). Corrigidos (`Router.search`, DRC por conectividade). Lição: testar roteador/DRC em layouts compactados, não só em sementes folgadas. `RESULT_COMPAT` = 5. |
 | L-09 | DRC de plano exigia via a < 1 mm do pad; agora exige ligação por cobre a uma via (o roteador pode ligar por trilha). Vias da mesma rede violavam distância entre furos (0,25 mm) e podia haver via duplicada no mesmo ponto: o roteador agora proíbe vias a < furo + hole_gap e reaproveita via existente. `RESULT_COMPAT` = 4. |
 
 ## Pendente
@@ -57,5 +62,5 @@ sem fato novo (coluna "Só reabrir se").
 | P-04 | Bateria na ponte completa com ≥ 3 sementes (hoje só um teste de tempo e uma semente por pilha) |
 | P-05 | Etapa R: negociação de congestionamento e rip-up feitos; falta limpeza (R4) e direção preferida (R3) — `docs/PLANO_ROTEAMENTO_E_CAMADAS.md` |
 | P-06 | Menor pilha de camadas por solução / compactação de camadas / camadas como objetivo |
-| P-07 | Pré-triagem por roteabilidade (congestionamento) em vez de só área × HPWL |
-| P-08 | Sementes analíticas e posicionamento nas duas faces (ver `docs/PESQUISA_SIMILARES.md`) |
+| P-07 | ~~Pré-triagem por roteabilidade~~ — **implementada e inconclusiva** (E-14) |
+| P-08 | ~~Sementes analíticas~~ — **implementadas e inconclusivas** (E-15); posicionamento nas duas faces segue pendente |

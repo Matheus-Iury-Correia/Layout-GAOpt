@@ -13,7 +13,7 @@ from engine.model import (Board, Component, Footprint, Layout, Net, Pad, Placeme
                           pad_rect, validate_board)
 from engine.router import route
 from engine.rules import ClassRule, Rules
-from engine.synth import R0603, make_chain, make_halfbridge
+from engine.synth import R0603, make_chain, make_halfbridge, make_inverter
 
 DATA = Path(__file__).parent / "data" / "fenolite_routed"
 HB_XS = [(-9, 6), (-9, -6), (0, 0), (8, 8), (8, -8), (-3, 12), (-3, -12), (10, 0), (14, 4), (14, -4)]
@@ -372,3 +372,25 @@ def test_no_duplicate_or_close_same_net_vias():
         pts = [(v.net, v.at) for v in r.vias]
         assert len(pts) == len(set(pts))
         assert all(x.kind != "hole_gap" for x in check(b, Layout(pl, r.tracks, r.vias)))
+
+
+def test_analytic_seeds_are_legal_and_tighter_than_random():
+    from engine.ga import Problem
+    b, pl0 = make_inverter()
+    P = Problem(b)
+    rng = np.random.default_rng(1)
+    P.analytic_frac = 1.0
+    inds = [P.seed_ind(rng, pl0) for _ in range(6)]
+    assert all(not P.conflicts(i) for i in inds)
+    rnd = [P.random_ind(rng) for _ in range(6)]
+    assert np.median([P.proxy(i)[1] for i in inds]) < np.median([P.proxy(i)[1] for i in rnd])
+
+
+def test_rudy_proxy_has_third_objective_and_is_finite():
+    from engine.ga import Problem
+    b, pl0 = make_halfbridge()
+    P = Problem(b)
+    ind = P.seed_ind(np.random.default_rng(0), pl0)
+    a, h, c = P.proxy(ind, cong=True)
+    assert a > 0 and h > 0 and c >= 0 and np.isfinite(c)
+    assert len(P.proxy(ind)) == 2

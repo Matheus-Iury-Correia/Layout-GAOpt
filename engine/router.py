@@ -304,6 +304,37 @@ class _Session:
                     if 0 <= a < self.nx and 0 <= b < self.ny:
                         va[b, a] = False
 
+    def _bad_via(self, path):
+        """Primeira via do caminho que fica perto demais (furo a furo) de outra via do MESMO caminho."""
+        NL, g = self.NL, self.g
+        mind = self._drill + self.rules.hole_gap
+        vs = []
+        for k in range(len(path) - 1):
+            (l0, i0, j0), (l1, _, _) = path[k], path[k + 1]
+            if l1 == NL or l0 != l1:
+                vs.append((i0, j0))
+        for b in range(1, len(vs)):
+            for a in range(b):
+                dx, dy = (vs[a][0] - vs[b][0]) * g, (vs[a][1] - vs[b][1]) * g
+                if (dx or dy) and dx * dx + dy * dy < mind * mind:
+                    return vs[b]
+        return None
+
+    def search(self, sources, goal_cells, blk, via_ok, plane_goal, tx, ty, via_cost, cost=None, vextra=None):
+        """A* que repete a busca quando o caminho põe duas vias a menos de furo + hole_gap uma da outra."""
+        va = via_ok
+        for _ in range(5):
+            path = self.astar(sources, goal_cells, blk, va, plane_goal, tx, ty, via_cost, cost, vextra)
+            if path is None:
+                return None
+            bad = self._bad_via(path)
+            if bad is None:
+                return path
+            if va is via_ok:
+                va = via_ok.copy()
+            va[bad[1], bad[0]] = False
+        return None
+
     def emit(self, ns: _NS, net: str, cls: str, path, width: int) -> None:
         NL, LAYERS, ALL = self.NL, self.LAYERS, self.ALL
         cr = self.rules.rule(cls)
@@ -440,7 +471,7 @@ class _Session:
             for r, lay in pl_pins:
                 per, vper, cost, vextra = ctx()
                 src = self.terminals(r, lay, blk)
-                path = self.astar(src, set(), blk, via_ok, True, 0, 0, rules.via_cost, cost, vextra) if src else None
+                path = self.search(src, set(), blk, via_ok, True, 0, 0, rules.via_cost, cost, vextra) if src else None
                 if path is None:
                     ns.open += 1
                     ns.unrouted += 4 * g
@@ -470,7 +501,7 @@ class _Session:
             if goal:
                 per, vper, cost, vextra = ctx()
                 gi = ((cent[k][0] - self.ox) // g, (cent[k][1] - self.oy) // g)
-                path = self.astar(list(tree), goal, blk, via_ok, False, gi[0], gi[1], rules.via_cost, cost, vextra)
+                path = self.search(list(tree), goal, blk, via_ok, False, gi[0], gi[1], rules.via_cost, cost, vextra)
             if path is None:
                 ns.open += 1
                 t = min(in_tree, key=lambda q: abs(cent[k][0] - cent[q][0]) + abs(cent[k][1] - cent[q][1]))
