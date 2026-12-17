@@ -19,6 +19,7 @@ from engine.ga import GAConfig, best_solution, reference_point, run  # noqa: E40
 from engine.synth import make_chain, make_halfbridge, make_inverter  # noqa: E402
 
 FORCE = False
+MAXSEC = 3600.0                    # parada forçada por execução (s); --max-seconds altera
 J = dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", compact_frac=0.7)
 VARIANTS = {
     "A_base_deb": dict(mode="deb"),
@@ -43,6 +44,12 @@ VARIANTS = {
     "V_K+sem.ordem": dict(**{**J, "ripup": 40, "order_seeds": 0.5}),
     "W_J_sem_ripup": dict(**J),
     "X_J_sem_ripup+ordem": dict(**{**J, "order_k": 3, "order_budget": 8}),
+    # fatorial 2^3 sobre K (R = RUDY, A = sementes analíticas, O = sementes com ordem heurística) + baseline
+    "F_RA": dict(**{**J, "ripup": 40, "prescreen": "rudy", "analytic_frac": 0.4}),
+    "F_RO": dict(**{**J, "ripup": 40, "prescreen": "rudy", "order_seeds": 0.5}),
+    "F_AO": dict(**{**J, "ripup": 40, "analytic_frac": 0.4, "order_seeds": 0.5}),
+    "F_RAO": dict(**{**J, "ripup": 40, "prescreen": "rudy", "analytic_frac": 0.4, "order_seeds": 0.5}),
+    "BASE_busca_aleatoria+compact": dict(mode="penalized", seed_mode="mixed", ripup=40, random_search=True),
     "L_J+ripup+polish": dict(**{**J, "ripup": 40, "polish": 1}),
     "G_D+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, qd_frac=0.3),
     "H_D+sementes+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", qd_frac=0.3),
@@ -53,7 +60,7 @@ BOARDS = {"halfbridge": lambda: make_halfbridge(), "inverter": lambda: make_inve
 def one(args):
     board_name, variant, seed, evals, pop = args
     board, pl = BOARDS[board_name]()
-    cfg = GAConfig(pop=pop, max_evals=evals, seed=seed, **VARIANTS[variant])
+    cfg = GAConfig(pop=pop, max_evals=evals, seed=seed, max_seconds=MAXSEC, **VARIANTS[variant])
     key = expcache.run_key(board_name, cfg)
     hit = expcache.load(key)
     if hit is not None and not FORCE:
@@ -73,9 +80,11 @@ def one(args):
                 diversity=last["diversity"], coverage=last["coverage"], feas_frac=last["feas_frac"], first_feasible_eval=first["e"],
                 evals=last["evals"], rescues=last["rescues"], restarts=last["restarts"],
                 drc_violations=None if sol is None else len(sol[3]), floor=P.floor,
-                curve=[(r["evals"], r["hv"], r["best_area"], r["diversity"]) for r in H.rows],
+                curve=[(r["evals"], r["hv"], r["best_area"], r["diversity"], r.get("t")) for r in H.rows],
+                stopped=H.stopped,
                 secs=round(time.time() - t, 1))
-    expcache.store(key, out)
+    if not H.stopped:                  # execução interrompida por tempo não é comparável: fora do cache
+        expcache.store(key, out)
     return out
 
 
@@ -89,9 +98,11 @@ if __name__ == "__main__":
     ap.add_argument("--variants", default=",".join(VARIANTS))
     ap.add_argument("--force", action="store_true", help="ignora o cache")
     ap.add_argument("--seed0", type=int, default=0)
+    ap.add_argument("--max-seconds", type=float, default=3600.0, help="parada forçada por execução")
     ap.add_argument("--out", default="experiments/ablation.json")
     a = ap.parse_args()
     FORCE = a.force
+    MAXSEC = a.max_seconds
     jobs = [(a.board, v, s, a.evals, a.pop) for s in range(a.seed0, a.seed0 + a.seeds) for v in a.variants.split(",")]
     with Pool(a.workers) as p:
         res = p.map(one, jobs, chunksize=1)

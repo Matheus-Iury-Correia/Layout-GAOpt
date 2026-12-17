@@ -31,6 +31,7 @@ def run_key(board: str, cfg) -> str:
     from engine import RESULT_COMPAT
     d = asdict(cfg)
     d.pop("eval_workers", None)          # não altera resultados
+    d.pop("max_seconds", None)           # só encerra mais cedo; execuções interrompidas não vão para o cache
     blob = json.dumps({"board": board, "cfg": d, "compat": RESULT_COMPAT}, sort_keys=True)
     return hashlib.sha1(blob.encode()).hexdigest()[:16]
 

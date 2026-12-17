@@ -13,12 +13,13 @@ Toda aleatoriedade vem de numpy.random.Generator passado por argumento.
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from engine.drc import check
-from engine.model import (Board, Layout, Placement, Rect, all_placements, courtyard, mm, pad_net_map, pad_rect,
+from engine.model import (Board, Layout, Placement, Rect, all_placements, courtyard, mm, netlist_hash, pad_net_map, pad_rect,
                           pads_bbox)
 from engine.ordering import heuristic_order, net_features, search_order
 from engine.router import RouteResult, route
@@ -54,6 +55,8 @@ class GAConfig:
     order_k: int = 0              # indivíduos/geração/ilha com falhas que recebem busca de ORDEM das redes (layout fixo)
     order_budget: int = 8         # roteamentos por indivíduo na busca de ordem (contam no orçamento)
     order_seeds: float = 0.0      # fração das sementes cuja ordem de redes vem de uma heurística (dificuldade primeiro)
+    random_search: bool = False   # baseline: filhos = sementes novas + compactação (sem cruzamento nem mutação)
+    max_seconds: float = 3600.0   # PARADA FORÇADA: encerra a execução (com o que já tem) após este tempo de relógio
     polish: int = 0               # passadas de polimento (refaz cada rede com as demais fixas) em redes completas
     eval_workers: int = 1         # processos para os roteamentos de cada lote (1 = sequencial)
     analytic_frac: float = 0.0    # fração das sementes "mixed" vinda do posicionamento quadrático
@@ -638,21 +641,46 @@ class History:
     rescues: dict = field(default_factory=lambda: {"tried": 0, "ok": 0})
     order_rescues: dict = field(default_factory=lambda: {"tried": 0, "ok": 0, "partial": 0})
     restarts: int = 0
+    stopped: str = ""                               # "" = terminou o orçamento; "tempo" = parada forçada por max_seconds
+
+
+_REF_MEMO: dict = {}
 
 
 def reference_point(board: Board, seed: int = 12345, n: int = 40) -> tuple[float, float]:
+    """Ponto de referência fixo do hipervolume: pior área/comprimento entre layouts aleatórios factíveis.
+    Em placas grandes nenhum layout aleatório fecha o roteamento: tenta com rip-up e, em último caso, usa os
+    layouts legais com a métrica do que foi roteado (limite superior prático)."""
+    from engine import RESULT_COMPAT
+    key = (netlist_hash(board), seed, n, RESULT_COMPAT)
+    if key in _REF_MEMO:
+        return _REF_MEMO[key]
     p = Problem(board)
-    rng = np.random.default_rng(seed)
-    cfg = GAConfig()
-    A, L = [], []
-    for _ in range(n):
-        ev = p.evaluate(p.random_ind(rng), cfg)
-        if ev.feasible:
-            A.append(ev.area)
-            L.append(ev.length)
-    if not A:
-        raise RuntimeError("nenhuma amostra aleatória factível para o ponto de referência")
-    return float(np.max(A)), float(np.max(L))
+    out = None
+    for cfg in (GAConfig(), GAConfig(ripup=40)):
+        rng = np.random.default_rng(seed)
+        A, L = [], []
+        for _ in range(n):
+            ev = p.evaluate(p.random_ind(rng), cfg)
+            if ev.feasible:
+                A.append(ev.area)
+                L.append(ev.length)
+        if A:
+            out = (float(np.max(A)), float(np.max(L)))
+            break
+    if out is None:
+        rng = np.random.default_rng(seed)
+        A, L = [], []
+        for _ in range(n):
+            ev = p.evaluate(p.random_ind(rng), GAConfig(ripup=40))
+            if not ev.conflicts:
+                A.append(ev.area)
+                L.append(ev.length)
+        if not A:
+            raise RuntimeError("nenhuma amostra aleatória legal para o ponto de referência")
+        out = (float(np.max(A)), float(np.max(L)))
+    _REF_MEMO[key] = out
+    return out
 
 
 def efficiency(ev: Eval, floor: float) -> float:
@@ -725,14 +753,27 @@ def _run(P, board, cfg, initial, ref, callback, rng):
         for ind in pop:
             record(ind)
 
+    t_start = time.time()
     while P.evals < cfg.max_evals:
+        if time.time() - t_start > cfg.max_seconds:
+            H.stopped = "tempo"
+            break
         gen += 1
         for isl in range(cfg.islands):
+            if time.time() - t_start > cfg.max_seconds:
+                H.stopped = "tempo"
+                break
             pop = islands[isl]
             cfgi = replace(cfg, p_attract=patt[isl])
             # --- filhos (com pré-triagem por proxy)
             kids: list[Ind] = []
             for _ in range(cfg.pop // cfg.islands * cfg.oversample):
+                if cfg.random_search:
+                    k_ = P.seed_ind(rng, initial)
+                    for _c in range(2):
+                        k_ = P.compact(k_, rng, 1.0, 60)
+                    kids.append(k_)
+                    continue
                 a, b = (pop[int(i)] for i in rng.integers(0, len(pop), 2))
                 if cfg.qd_frac and qd and rng.random() < cfg.qd_frac:
                     cells = list(qd)
@@ -819,7 +860,7 @@ def _run(P, board, cfg, initial, ref, callback, rng):
         xs = np.array([i.pos.ravel() for i in allp], dtype=float)
         div = float(np.mean(np.std(xs, 0))) / 1e6 if len(xs) > 1 else 0.0
         best_a = min((a[0] for a in H.archive), default=float("nan"))
-        row = dict(gen=gen, evals=P.evals, hv=hv, best_area=best_a, feas_frac=len(feas) / len(allp),
+        row = dict(gen=gen, t=round(time.time() - t_start, 1), evals=P.evals, hv=hv, best_area=best_a, feas_frac=len(feas) / len(allp),
                    diversity=div, rescues=dict(H.rescues), order_rescues=dict(H.order_rescues), restarts=H.restarts,
                    mean_open=float(np.mean([i.ev.open_pins for i in allp])),
                    coverage=len({P.descriptor(i) for i in allp}), qd_cells=len(qd))
