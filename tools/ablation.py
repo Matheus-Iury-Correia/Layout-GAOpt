@@ -16,9 +16,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tools import expcache  # noqa: E402
 from engine.ga import GAConfig, best_solution, reference_point, run  # noqa: E402
-from engine.synth import make_chain, make_halfbridge  # noqa: E402
+from engine.synth import make_chain, make_halfbridge, make_inverter  # noqa: E402
 
 FORCE = False
+J = dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", compact_frac=0.7)
 VARIANTS = {
     "A_base_deb": dict(mode="deb"),
     "B_penalizado": dict(mode="penalized"),
@@ -29,10 +30,12 @@ VARIANTS = {
     "F_D+sementes": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed"),
     "I_F+compacta30": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", compact_frac=0.3),
     "J_F+compacta70": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", compact_frac=0.7),
+    "K_J+ripup": dict(**{**J, "ripup": 40}),
+    "L_J+ripup+polish": dict(**{**J, "ripup": 40, "polish": 1}),
     "G_D+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, qd_frac=0.3),
     "H_D+sementes+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", qd_frac=0.3),
 }
-BOARDS = {"halfbridge": lambda: make_halfbridge(), "chain8": lambda: make_chain(8)}
+BOARDS = {"halfbridge": lambda: make_halfbridge(), "inverter": lambda: make_inverter(), "chain8": lambda: make_chain(8)}
 
 
 def one(args):

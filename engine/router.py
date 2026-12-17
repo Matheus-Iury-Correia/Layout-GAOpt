@@ -4,6 +4,14 @@ Regras aplicadas: largura por classe de rede, folga por par de classes, via por 
 estrangeiros como obstáculos com folga exata (aritmética inteira), GND por via curta ao plano L1,
 ordem das redes como parâmetro, orçamento de expansões por conexão, nova rodada com redes que
 falharam na frente (`retries`). Cobre da mesma rede nunca bloqueia.
+
+Melhorias de roteamento (opcionais, desligadas por padrão para manter a saída anterior):
+- `ripup=N`: estilo Freerouting. Rede que falha é roteada de novo com o cobre alheio como obstáculo
+  *suave* (custo), as redes atravessadas são desfeitas e refeitas depois, no máximo N tentativas.
+- Negociação de congestionamento estilo PathFinder/OrthoRoute: cada conflito soma custo de histórico
+  nas células e o custo de presença cresce a cada tentativa, o que quebra ciclos de disputa.
+- `polish=K`: K passadas em que cada rede completa é refeita com as demais fixas, mantendo o
+  resultado só se `comprimento + vias` não piorar.
 """
 from __future__ import annotations
 
@@ -45,6 +53,7 @@ class RouteResult:
     unrouted_est: int        # nm Manhattan estimados das conexões que faltaram
     expansions: int
     window: Rect
+    ripups: int = 0          # tentativas suaves (rip-up) feitas
 
     @property
     def complete(self) -> bool:
@@ -78,66 +87,91 @@ def window_for(board: Board, pl: dict[str, Placement]) -> Rect:
     return r.inflate(board.rules.route_margin)
 
 
-def route(board: Board, pl: dict[str, Placement], order: list[str] | None = None, *,
-          max_expand: int = 40_000, retries: int = 0, window: Rect | None = None) -> RouteResult:
-    best: RouteResult | None = None
-    order = list(order) if order else [n.name for n in board.nets]
-    for attempt in range(retries + 1):
-        res = _route_once(board, pl, order, max_expand, window)
-        if best is None or res.open_pins < best.open_pins:
-            best = res
-        if res.complete or attempt == retries:
-            break
-        failed = [n for n in order if n in set(res.open_nets)]
-        order = failed + [n for n in order if n not in failed]
-    assert best is not None
-    return best
+class _NS:
+    """Estado de uma rede já roteada (ou pendente de reroteamento)."""
+    __slots__ = ("tracks", "vias", "items", "open", "unrouted", "total", "length", "pending")
+
+    def __init__(self, total: int):
+        self.tracks: list = []
+        self.vias: list = []
+        self.items: list = []
+        self.open = 0
+        self.unrouted = 0
+        self.total = total
+        self.length = 0
+        self.pending = False
 
 
-def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_expand: int,
-                window: Rect | None) -> RouteResult:
-    rules = board.rules
-    g = rules.grid
-    LAYERS = rules.layers            # índice de grade -> camada física
-    NL = len(LAYERS)
-    ALL = tuple(range(NL))
-    BOT = LAYERS.index(3) if 3 in LAYERS else NL - 1
-    full = all_placements(board, pl)
-    win = window or window_for(board, pl)
-    ox, oy = win.x0, win.y0
-    nx, ny = -(-win.w // g), -(-win.h // g)
-    net_of = pad_net_map(board)
-    cls_of = {n.name: n.cls for n in board.nets}
+class _Session:
+    PRES0, PRES_STEP, HIST = 10, 1, 6      # custo de presença inicial, crescimento por tentativa, histórico por conflito
 
-    items: list[_Item] = []
-    pins: dict[str, list[tuple[Rect, tuple[int, ...]]]] = {n.name: [] for n in board.nets}
-    for c in board.components:
-        p = full[c.ref]
-        for pd in c.fp.pads:
-            r = pad_rect(pd, p)
-            lay = ALL if pd.thru else ((0,) if p.layer == 0 else (BOT,))
-            net = net_of.get((c.ref, pd.name))
-            items.append(_Item(net or f"~{c.ref}.{pd.name}", cls_of.get(net, rules.default_class), lay, r))
-            if net:
-                pins[net].append((r, lay))
-    for k in board.blocked:  # keepout: cobre fantasma de rede inexistente
-        items.append(_Item("~keepout", rules.default_class, ALL, k))
+    def __init__(self, board: Board, pl: dict[str, Placement], max_expand: int, window: Rect | None):
+        self.board = board
+        self.rules = rules = board.rules
+        self.g = rules.grid
+        self.LAYERS = rules.layers
+        self.NL = len(self.LAYERS)
+        self.ALL = tuple(range(self.NL))
+        self.BOT = self.LAYERS.index(3) if 3 in self.LAYERS else self.NL - 1
+        self.max_expand = max_expand
+        full = all_placements(board, pl)
+        self.win = win = window or window_for(board, pl)
+        self.ox, self.oy = win.x0, win.y0
+        self.nx, self.ny = -(-win.w // self.g), -(-win.h // self.g)
+        net_of = pad_net_map(board)
+        cls_of = {n.name: n.cls for n in board.nets}
+        self.nets = {n.name: n for n in board.nets}
+        self.fixed: dict[str, list[_Item]] = {}
+        self.pins: dict[str, list] = {n.name: [] for n in board.nets}
+        for c in board.components:
+            p = full[c.ref]
+            for pd in c.fp.pads:
+                r = pad_rect(pd, p)
+                lay = self.ALL if pd.thru else ((0,) if p.layer == 0 else (self.BOT,))
+                net = net_of.get((c.ref, pd.name))
+                nm = net or f"~{c.ref}.{pd.name}"
+                self.fixed.setdefault(nm, []).append(_Item(nm, cls_of.get(net, rules.default_class), lay, r))
+                if net:
+                    self.pins[net].append((r, lay))
+        for k in board.blocked:
+            self.fixed.setdefault("~keepout", []).append(_Item("~keepout", rules.default_class, self.ALL, k))
+        self.copper: dict[str, list[_Item]] = {}
+        self.ver: dict[str, int] = {}
+        self.mc: dict = {}
+        self.edge: dict[int, np.ndarray] = {}
+        self.hist = [np.zeros((self.ny, self.nx), dtype=np.int32) for _ in self.ALL]
+        self.states: dict[str, _NS] = {}
+        self.expansions = 0
+        self.soft_attempts = 0
+        self._via_ok = None
+        self._drill = 0
 
-    tracks: list[Track] = []
-    vias: list[Via] = []
-    open_pins = 0
-    total_pins = 0
-    open_nets: list[str] = []
-    length = 0
-    unrouted = 0
-    expansions = 0
-    nets = {n.name: n for n in board.nets}
+    # ---------- máscaras ----------
+    def _edge(self, radius: int) -> np.ndarray:
+        m = self.edge.get(radius)
+        if m is None:
+            g, win, rules = self.g, self.win, self.rules
+            e = rules.edge_clearance + radius
+            ia, ib = _idx_range(win.x0 + e, win.x1 - e, self.ox, g, self.nx)
+            ja, jb = _idx_range(win.y0 + e, win.y1 - e, self.oy, g, self.ny)
+            keep = np.zeros((self.ny, self.nx), dtype=bool)
+            keep[ja:jb, ia:ib] = True
+            m = ~keep
+            self.edge[radius] = m
+        return m
 
-    def paint(net: str, cls: str, radius: int, for_via: bool) -> list[np.ndarray]:
-        masks = [np.zeros((ny, nx), dtype=bool) for _ in ALL]
+    def _omask(self, o: str, kind: int, cls: str, radius: int):
+        items = self.fixed.get(o) if kind == 0 else self.copper.get(o)
+        if not items:
+            return None
+        ver = 0 if kind == 0 else self.ver.get(o, 0)
+        key = (o, kind, cls, radius)
+        c = self.mc.get(key)
+        if c is not None and c[0] == ver:
+            return c[1]
+        g, ox, oy, nx, ny, rules = self.g, self.ox, self.oy, self.nx, self.ny, self.rules
+        masks = [np.zeros((ny, nx), dtype=bool) for _ in self.ALL]
         for it in items:
-            if it.net == net:
-                continue
             r = rules.clearance(cls, it.cls) + radius
             ex = it.rect
             i0, i1 = _idx_range(ex.x0 - r, ex.x1 + r, ox, g, nx)
@@ -146,17 +180,33 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
                 continue
             for li in it.layers:
                 masks[li][j0:j1, i0:i1] = True
-        # fora da janela interna (folga de borda) também bloqueia
-        e = rules.edge_clearance + radius
-        ia, ib = _idx_range(win.x0 + e, win.x1 - e, ox, g, nx)
-        ja, jb = _idx_range(win.y0 + e, win.y1 - e, oy, g, ny)
-        for m in masks:
-            keep = np.zeros_like(m)
-            keep[ja:jb, ia:ib] = True
-            m |= ~keep
+        self.mc[key] = (ver, masks)
         return masks
 
-    def terminals(r: Rect, lay: tuple[int, ...], blocked: list[np.ndarray]) -> list[tuple[int, int, int]]:
+    def _blocked(self, net: str, cls: str, radius: int, with_copper: bool) -> list[np.ndarray]:
+        e = self._edge(radius)
+        m = [e.copy() for _ in self.ALL]
+        for o in self.fixed:
+            if o != net:
+                om = self._omask(o, 0, cls, radius)
+                if om is not None:
+                    for li in self.ALL:
+                        m[li] |= om[li]
+        if with_copper:
+            for o in self.copper:
+                if o != net:
+                    om = self._omask(o, 1, cls, radius)
+                    if om is not None:
+                        for li in self.ALL:
+                            m[li] |= om[li]
+        return m
+
+    # ---------- geometria ----------
+    def center(self, i: int, j: int) -> tuple[int, int]:
+        return self.ox + i * self.g + self.g // 2, self.oy + j * self.g + self.g // 2
+
+    def terminals(self, r: Rect, lay, blocked):
+        g, ox, oy, nx, ny = self.g, self.ox, self.oy, self.nx, self.ny
         i0, i1 = _idx_range(r.x0 - 1, r.x1 + 1, ox, g, nx)
         j0, j1 = _idx_range(r.y0 - 1, r.y1 + 1, oy, g, ny)
         out = []
@@ -165,7 +215,7 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
                 for i in range(i0, i1):
                     if not blocked[li][j, i]:
                         out.append((li, i, j))
-        if not out:  # pad menor que a célula: aceita a célula mais próxima do centro
+        if not out:
             cx, cy = (r.x0 + r.x1) // 2, (r.y0 + r.y1) // 2
             i = min(max((cx - ox) // g, 0), nx - 1)
             j = min(max((cy - oy) // g, 0), ny - 1)
@@ -174,11 +224,8 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
                     out.append((li, i, j))
         return out
 
-    def center(i: int, j: int) -> tuple[int, int]:
-        return ox + i * g + g // 2, oy + j * g + g // 2
-
-    def astar(sources, goal_cells, blk, via_ok, plane_goal: bool, tx: int, ty: int, via_cost: int):
-        nonlocal expansions
+    def astar(self, sources, goal_cells, blk, via_ok, plane_goal, tx, ty, via_cost, cost=None, vextra=None):
+        NL, nx, ny, ALL = self.NL, self.nx, self.ny, self.ALL
         gs = {s: 0 for s in sources}
         par: dict = {}
         h = [(0, n_, s) for n_, s in enumerate(sources)]
@@ -196,8 +243,8 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
             if f - (0 if plane_goal else (abs(i - tx) + abs(j - ty))) > gcur:
                 continue
             exp += 1
-            if exp > max_expand:
-                expansions += exp
+            if exp > self.max_expand:
+                self.expansions += exp
                 return None
             if li == NL:
                 continue
@@ -205,16 +252,17 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
                 a, b = i + di, j + dj
                 if 0 <= a < nx and 0 <= b < ny and not blk[li][b, a]:
                     t = (li, a, b)
-                    ng = gcur + 1
+                    ng = gcur + 1 + (int(cost[li][b, a]) if cost is not None else 0)
                     if ng < gs.get(t, 1 << 30):
                         gs[t] = ng
                         par[t] = s
                         heapq.heappush(h, (ng + (0 if plane_goal else abs(a - tx) + abs(b - ty)), cnt, t))
                         cnt += 1
             if via_ok[j, i]:
+                vx = int(vextra[j, i]) if vextra is not None else 0
                 if plane_goal and li == 0:
-                    t = (NL, i, j)       # estado "plano" (cada via curta ao L1)
-                    ng = gcur + via_cost
+                    t = (NL, i, j)
+                    ng = gcur + via_cost + vx
                     if ng < gs.get(t, 1 << 30):
                         gs[t] = ng
                         par[t] = s
@@ -223,16 +271,16 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
                 for lj in ALL:
                     if lj != li and not blk[lj][j, i]:
                         t = (lj, i, j)
-                        ng = gcur + via_cost
+                        ng = gcur + via_cost + vx + (int(cost[lj][j, i]) if cost is not None else 0)
                         if ng < gs.get(t, 1 << 30):
                             gs[t] = ng
                             par[t] = s
                             heapq.heappush(h, (ng + (0 if plane_goal else abs(i - tx) + abs(j - ty)), cnt, t))
                             cnt += 1
         else:
-            expansions += exp
+            self.expansions += exp
             return None
-        expansions += exp
+        self.expansions += exp
         end = s
         path = [end]
         while path[-1] in par:
@@ -240,18 +288,36 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
         path.reverse()
         return path
 
-    def emit(net: str, cls: str, path, width: int, rv: int) -> None:
-        nonlocal length
-        cr = rules.rule(cls)
-        run_start = None
+    def _near_vias(self, ns: _NS, i: int, j: int) -> None:
+        """Proíbe, para as próximas ligações da MESMA rede, vias cujo furo fique a menos de
+        `furo + hole_gap` deste (o DRC checa furo a furo, inclusive dentro da rede)."""
+        va = self._via_ok
+        if va is None:
+            return
+        g = self.g
+        mind = self._drill + self.rules.hole_gap
+        r = mind // g + 1
+        for dj in range(-r, r + 1):
+            for di in range(-r, r + 1):
+                if (di or dj) and (di * g) ** 2 + (dj * g) ** 2 < mind * mind:
+                    a, b = i + di, j + dj
+                    if 0 <= a < self.nx and 0 <= b < self.ny:
+                        va[b, a] = False
+
+    def emit(self, ns: _NS, net: str, cls: str, path, width: int) -> None:
+        NL, LAYERS, ALL = self.NL, self.LAYERS, self.ALL
+        cr = self.rules.rule(cls)
+        cu = self.copper.setdefault(net, [])
         for k in range(len(path) - 1):
             (l0, i0, j0), (l1, i1, j1) = path[k], path[k + 1]
             if l1 == NL or l0 != l1:
-                vias.append(Via(net, center(i0, j0), cr.via_drill, cr.via_dia))
-                items.append(_Item(net, cls, ALL, Rect(*(lambda c: (c[0] - cr.via_dia // 2, c[1] - cr.via_dia // 2,
-                                                                    c[0] - cr.via_dia // 2 + cr.via_dia,
-                                                                    c[1] - cr.via_dia // 2 + cr.via_dia))(center(i0, j0))), True))
-        # trilhas: agrupa passos colineares na mesma camada
+                c = self.center(i0, j0)
+                if any(v.at == c for v in ns.vias):
+                    continue                      # trecho reaproveita via já existente da rede
+                self._near_vias(ns, i0, j0)
+                ns.vias.append(Via(net, c, cr.via_drill, cr.via_dia))
+                d = cr.via_dia
+                cu.append(_Item(net, cls, ALL, Rect(c[0] - d // 2, c[1] - d // 2, c[0] - d // 2 + d, c[1] - d // 2 + d), True))
         k = 0
         while k < len(path) - 1:
             l0, i0, j0 = path[k]
@@ -263,78 +329,266 @@ def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_ex
             while (k2 + 1 < len(path) and path[k2 + 1][0] == l0
                    and (path[k2 + 1][1] - path[k2][1], path[k2 + 1][2] - path[k2][2]) == (di, dj)):
                 k2 += 1
-            a, b = center(i0, j0), center(path[k2][1], path[k2][2])
-            tracks.append(Track(net, LAYERS[l0], a, b, width))
-            length += abs(a[0] - b[0]) + abs(a[1] - b[1])
+            a, b = self.center(i0, j0), self.center(path[k2][1], path[k2][2])
+            ns.tracks.append(Track(net, LAYERS[l0], a, b, width))
+            ns.length += abs(a[0] - b[0]) + abs(a[1] - b[1])
             hw = width // 2
-            items.append(_Item(net, cls, (l0,), Rect(min(a[0], b[0]) - hw, min(a[1], b[1]) - hw,
-                                                      max(a[0], b[0]) + hw + (width % 2),
-                                                      max(a[1], b[1]) + hw + (width % 2))))
+            cu.append(_Item(net, cls, (l0,), Rect(min(a[0], b[0]) - hw, min(a[1], b[1]) - hw,
+                                                  max(a[0], b[0]) + hw + (width % 2),
+                                                  max(a[1], b[1]) + hw + (width % 2))))
             k = k2
+        self.ver[net] = self.ver.get(net, 0) + 1
+        ns.items = cu
 
-    for name in order:
-        net = nets.get(name)
-        isplane = rules.is_plane(net) if net is not None else False
-        if net is None or len(pins[name]) < (1 if isplane else 2):
-            continue
+    # ---------- estado por rede ----------
+    def _total(self, name: str) -> int | None:
+        net = self.nets.get(name)
+        if net is None:
+            return None
+        isplane = self.rules.is_plane(net)
+        n = len(self.pins[name])
+        if n < (1 if isplane else 2):
+            return None
+        return n if isplane else n - 1
+
+    def _clear(self, name: str) -> None:
+        self.copper[name] = []          # lista nova: nunca compartilha com um snapshot
+        self.ver[name] = self.ver.get(name, 0) + 1
+
+    def _rip(self, name: str) -> None:
+        self._clear(name)
+        ns = _NS(self._total(name) or 0)
+        ns.pending = True
+        self.states[name] = ns
+
+    def _soft_ctx(self, net: str, cls: str, radius: int, vradius: int, pres: int):
+        cnt = [np.zeros((self.ny, self.nx), dtype=np.int32) for _ in self.ALL]
+        vcnt = np.zeros((self.ny, self.nx), dtype=np.int32)
+        per, vper = {}, {}
+        for o in self.copper:
+            if o == net:
+                continue
+            om = self._omask(o, 1, cls, radius)
+            if om is None:
+                continue
+            per[o] = om
+            for li in self.ALL:
+                cnt[li] += om[li]
+            vm = self._omask(o, 1, cls, vradius)
+            vany = np.logical_or.reduce(vm)
+            vper[o] = vany
+            vcnt += vany
+        cost = [pres * (cnt[li] > 0).astype(np.int32) + self.hist[li] for li in self.ALL]
+        vextra = pres * (vcnt > 0).astype(np.int32)
+        return per, vper, cost, vextra
+
+    def route_net(self, name: str, soft: bool = False, pres: int = 0) -> tuple[bool, list[str]]:
+        """Roteia (ou refaz) uma rede. Em modo suave desfaz as redes atravessadas e devolve a lista."""
+        rules, g, NL = self.rules, self.g, self.NL
+        total = self._total(name)
+        self._clear(name)
+        if total is None:
+            self.states.pop(name, None)
+            return True, []
+        net = self.nets[name]
+        isplane = rules.is_plane(net)
         cls = net.cls
         cr = rules.rule(cls)
         wnet = rules.net_width(cls, isplane)
-        blk = paint(name, cls, wnet // 2, False)
-        vblk = paint(name, cls, cr.via_dia // 2, True)
+        ns = _NS(total)
+        self.states[name] = ns
+        radius, vradius = wnet // 2, cr.via_dia // 2
+        pl_pins = self.pins[name]
+        blk = self._blocked(name, cls, radius, not soft)
+        vblk = self._blocked(name, cls, vradius, not soft)
         via_ok = ~np.logical_or.reduce(vblk)
-        pl_pins = pins[name]
-        total_pins += len(pl_pins) if isplane else len(pl_pins) - 1
-        if isplane:
-            failed = 0
-            for r, lay in pl_pins:
-                src = terminals(r, lay, blk)
-                path = astar(src, set(), blk, via_ok, True, 0, 0, rules.via_cost) if src else None
-                if path is None:
-                    failed += 1
-                    unrouted += 4 * g
+        self._via_ok, self._drill = via_ok, cr.via_drill
+        ripped: list[str] = []
+
+        def ctx():
+            return self._soft_ctx(name, cls, radius, vradius, pres) if soft else (None, None, None, None)
+
+        def settle(path, per, vper):
+            """Em modo suave: acha redes atravessadas, soma histórico, desfaz."""
+            hit: set[str] = set()
+            prev = None
+            for (li, i, j) in path:
+                if li == NL:                       # via curta ao plano: checa a via no ponto
+                    for o, vany in vper.items():
+                        if vany[j, i]:
+                            hit.add(o)
+                            self.hist[0][j, i] += self.HIST
                     continue
-                emit(name, cls, path, wnet, cr.via_dia // 2)
-            if failed:
-                open_pins += failed
-                open_nets.append(name)
-            continue
-        # Prim: parte do pino mais central, liga o mais próximo da árvore
+                conflict = False
+                for o, om in per.items():
+                    if om[li][j, i]:
+                        hit.add(o)
+                        conflict = True
+                if prev is not None and prev[0] != li and (prev[1], prev[2]) == (i, j):
+                    for o, vany in vper.items():
+                        if vany[j, i]:
+                            hit.add(o)
+                            conflict = True
+                if conflict:
+                    self.hist[li][j, i] += self.HIST
+                prev = (li, i, j)
+            for o in sorted(hit):
+                self._rip(o)
+                ripped.append(o)
+
+        if isplane:
+            for r, lay in pl_pins:
+                per, vper, cost, vextra = ctx()
+                src = self.terminals(r, lay, blk)
+                path = self.astar(src, set(), blk, via_ok, True, 0, 0, rules.via_cost, cost, vextra) if src else None
+                if path is None:
+                    ns.open += 1
+                    ns.unrouted += 4 * g
+                    continue
+                if soft:
+                    settle(path, per, vper)
+                self.emit(ns, name, cls, path, wnet)
+            return ns.open == 0, ripped
         cent = [((r.x0 + r.x1) // 2, (r.y0 + r.y1) // 2) for r, _ in pl_pins]
         mx = sum(c[0] for c in cent) // len(cent)
         my = sum(c[1] for c in cent) // len(cent)
         first = min(range(len(cent)), key=lambda k: abs(cent[k][0] - mx) + abs(cent[k][1] - my))
-        tree: set = set(terminals(pl_pins[first][0], pl_pins[first][1], blk))
+        tree: set = set(self.terminals(pl_pins[first][0], pl_pins[first][1], blk))
         remaining = [k for k in range(len(pl_pins)) if k != first]
-        net_failed = False
         in_tree = [first]
         if not tree:
-            open_pins += len(remaining)
-            unrouted += len(remaining) * 4 * g
-            open_nets.append(name)
-            continue
+            ns.open += len(remaining)
+            ns.unrouted += len(remaining) * 4 * g
+            return False, ripped
         while remaining:
             k = min(remaining, key=lambda q: min(abs(cent[q][0] - cent[t][0]) + abs(cent[q][1] - cent[t][1])
                                                   for t in in_tree))
             remaining.remove(k)
-            goal = set(terminals(pl_pins[k][0], pl_pins[k][1], blk))
+            goal = set(self.terminals(pl_pins[k][0], pl_pins[k][1], blk))
             path = None
+            per = vper = cost = vextra = None
             if goal:
-                gi = ((cent[k][0] - ox) // g, (cent[k][1] - oy) // g)
-                path = astar(list(tree), goal, blk, via_ok, False, gi[0], gi[1], rules.via_cost)
+                per, vper, cost, vextra = ctx()
+                gi = ((cent[k][0] - self.ox) // g, (cent[k][1] - self.oy) // g)
+                path = self.astar(list(tree), goal, blk, via_ok, False, gi[0], gi[1], rules.via_cost, cost, vextra)
             if path is None:
-                open_pins += 1
-                net_failed = True
+                ns.open += 1
                 t = min(in_tree, key=lambda q: abs(cent[k][0] - cent[q][0]) + abs(cent[k][1] - cent[q][1]))
-                unrouted += abs(cent[k][0] - cent[t][0]) + abs(cent[k][1] - cent[t][1])
+                ns.unrouted += abs(cent[k][0] - cent[t][0]) + abs(cent[k][1] - cent[t][1])
                 continue
-            emit(name, cls, path, wnet, cr.via_dia // 2)
+            if soft:
+                settle(path, per, vper)
+            self.emit(ns, name, cls, path, wnet)
             tree.update(path)
-            tree.update(terminals(pl_pins[k][0], pl_pins[k][1], blk))
+            tree.update(self.terminals(pl_pins[k][0], pl_pins[k][1], blk))
             in_tree.append(k)
-            # as próximas ligações podem reaproveitar o cobre recém criado: nada a repintar (mesma rede)
-        if net_failed:
-            open_nets.append(name)
-        # cobre novo da rede passa a bloquear as redes seguintes (items já recebeu os itens em emit)
+        return ns.open == 0, ripped
 
-    return RouteResult(tracks, vias, open_pins, total_pins, open_nets, length, unrouted, expansions, win)
+    # ---------- orquestração ----------
+    def _est_open(self) -> int:
+        return sum(s.total if s.pending else s.open for s in self.states.values())
+
+    def _est_cost(self) -> int:
+        return sum(s.length + len(s.vias) * self.rules.via_cost * self.g for s in self.states.values())
+
+    def _snapshot(self):
+        return dict(self.states)
+
+    def _restore(self, snap) -> None:
+        self.states = dict(snap)
+        for n in list(self.copper):
+            self.copper[n] = []
+            self.ver[n] = self.ver.get(n, 0) + 1
+        for n, s in self.states.items():
+            self.copper[n] = s.items
+            self.ver[n] = self.ver.get(n, 0) + 1
+
+    def ripup_loop(self, order: list[str], budget: int) -> None:
+        queue = [n for n in order if n in self.states and self.states[n].open > 0]
+        if not queue:
+            return
+        fresh = set(queue)                      # já falharam em modo duro com este cobre: pular nova tentativa dura
+        best = (self._est_open(), self._est_cost())
+        best_snap = self._snapshot()
+        steps, limit = 0, 8 * budget + len(order)
+        while queue and self.soft_attempts < budget and steps < limit:
+            n = queue.pop(0)
+            steps += 1
+            ok = False
+            if n not in fresh:
+                ok, _ = self.route_net(n)
+            fresh.discard(n)
+            if not ok:
+                self.soft_attempts += 1
+                ok, ripped = self.route_net(n, soft=True, pres=self.PRES0 + self.PRES_STEP * self.soft_attempts)
+                for r in ripped:
+                    if r not in queue:
+                        queue.append(r)
+            if not any(s.pending for s in self.states.values()):
+                cur = (self._est_open(), self._est_cost())
+                if cur < best:
+                    best, best_snap = cur, self._snapshot()
+        if any(s.pending for s in self.states.values()) or (self._est_open(), self._est_cost()) > best:
+            self._restore(best_snap)
+
+    def polish(self, order: list[str]) -> None:
+        via_w = self.rules.via_cost * self.g
+        for n in sorted((x for x in order if x in self.states), key=lambda x: -self.states[x].length):
+            old = self.states[n]
+            if old.open or old.pending or not old.tracks:
+                continue
+            ok, _ = self.route_net(n)
+            new = self.states[n]
+            if ok and new.length + len(new.vias) * via_w < old.length + len(old.vias) * via_w:
+                continue
+            self._clear(n)
+            self.copper[n] = old.items
+            self.ver[n] = self.ver.get(n, 0) + 1
+            self.states[n] = old
+
+    def result(self, order: list[str]) -> RouteResult:
+        tracks, vias, open_nets = [], [], []
+        open_pins = total = length = unrouted = 0
+        for n in order:
+            s = self.states.get(n)
+            if s is None:
+                continue
+            tracks += s.tracks
+            vias += s.vias
+            total += s.total
+            open_pins += s.open
+            unrouted += s.unrouted
+            length += s.length
+            if s.open:
+                open_nets.append(n)
+        return RouteResult(tracks, vias, open_pins, total, open_nets, length, unrouted, self.expansions,
+                           self.win, self.soft_attempts)
+
+
+def route(board: Board, pl: dict[str, Placement], order: list[str] | None = None, *,
+          max_expand: int = 40_000, retries: int = 0, window: Rect | None = None,
+          ripup: int = 0, polish: int = 0) -> RouteResult:
+    best: RouteResult | None = None
+    order = list(order) if order else [n.name for n in board.nets]
+    for attempt in range(retries + 1):
+        res = _route_once(board, pl, order, max_expand, window, ripup, polish)
+        if best is None or res.open_pins < best.open_pins:
+            best = res
+        if res.complete or attempt == retries:
+            break
+        failed = [n for n in order if n in set(res.open_nets)]
+        order = failed + [n for n in order if n not in failed]
+    assert best is not None
+    return best
+
+
+def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_expand: int,
+                window: Rect | None, ripup: int = 0, polish: int = 0) -> RouteResult:
+    S = _Session(board, pl, max_expand, window)
+    for name in order:
+        S.route_net(name)
+    if ripup:
+        S.ripup_loop(order, ripup)
+    for _ in range(polish):
+        S.polish(order)
+    return S.result(order)

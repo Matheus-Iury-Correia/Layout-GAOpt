@@ -29,6 +29,10 @@ sem fato novo (coluna "Só reabrir se").
 | E-10 | Pilhas na ponte completa (1 semente, 400 roteamentos) | 2C 5191 · 2C+plano 1836 · 4C 1100 mm² | **ACHADO** (indicativo: 1 semente) | bateria com ≥ 3 sementes (P-04) |
 | E-08 | Seleção por Deb (feasível-primeiro) como base | referência histórica | superada por E-01 | — |
 
+| E-11 | Rip-up + negociação de congestionamento (`ripup=40`) em layouts compactados, 40 meia ponte | guloso completa 25/40, `retries=2` 39/40, rip-up 40/40; DRC 0 | **ADOTADO** | ver E-12 |
+| E-12 | `K_J+ripup` vs J (meia ponte, 6 sementes, 400 rot.) | HV 0,514→0,539 (p=0,066), área 232→226, factíveis 92→100 %. Ponte completa (1 sem.): factíveis 12,5→100 %, área 1100→973 mm², +50 % tempo/avaliação | **ADOTADO** (config padrão do GA passa a incluir `ripup=40`) | confirmar com ≥ 3 sementes (P-04) |
+| E-13 | Polimento (`polish=1/2`, refaz cada rede com as demais fixas) | sem ganho de HV (0,541 vs 0,539) nem de comprimento relevante; custa 2× tempo | **DESCARTADO** como padrão (continua disponível) | só reavaliar com roteador que mude a ordem das redes |
+
 ## Bugs e lições (não repetir)
 | ID | Lição |
 |---|---|
@@ -42,14 +46,16 @@ sem fato novo (coluna "Só reabrir se").
 | L-07 | Resultados variavam entre processos porque a ordem de um `set` de strings (parceiros de rede) dependia de `PYTHONHASHSEED`. Agora ordenado; `RESULT_COMPAT=3`; teste `test_reproducible_across_processes`. Resultados antigos do cache são amostras válidas, não reproduzíveis bit a bit. |
 | L-08 | Router com camadas configuráveis (`Rules.layers`, `ground_plane`): com o padrão a saída é idêntica à anterior (conferido em 6 layouts com PYTHONHASHSEED fixo). |
 
+| L-09 | DRC de plano exigia via a < 1 mm do pad; agora exige ligação por cobre a uma via (o roteador pode ligar por trilha). Vias da mesma rede violavam distância entre furos (0,25 mm) e podia haver via duplicada no mesmo ponto: o roteador agora proíbe vias a < furo + hole_gap e reaproveita via existente. `RESULT_COMPAT` = 4. |
+
 ## Pendente
 | ID | Item |
 |---|---|
-| P-01 | Rip-up real no roteador (hoje só reordenação no último passo do resgate) |
+| P-01 | ~~Rip-up real no roteador~~ — **feito** (E-11/E-12) |
 | P-02 | Busca por novidade como objetivo de seleção |
 | P-03 | ~~Slide de evolução do circuito~~ — **adiado pelo autor** (fora da PoC; retomar no desenvolvimento completo) |
 | P-04 | Bateria na ponte completa com ≥ 3 sementes (hoje só um teste de tempo e uma semente por pilha) |
-| P-05 | Etapa R do roteamento (negociação de congestionamento, limpeza, busca na ordem) — `docs/PLANO_ROTEAMENTO_E_CAMADAS.md` |
+| P-05 | Etapa R: negociação de congestionamento e rip-up feitos; falta limpeza (R4) e direção preferida (R3) — `docs/PLANO_ROTEAMENTO_E_CAMADAS.md` |
 | P-06 | Menor pilha de camadas por solução / compactação de camadas / camadas como objetivo |
 | P-07 | Pré-triagem por roteabilidade (congestionamento) em vez de só área × HPWL |
 | P-08 | Sementes analíticas e posicionamento nas duas faces (ver `docs/PESQUISA_SIMILARES.md`) |

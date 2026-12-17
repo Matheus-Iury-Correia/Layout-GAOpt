@@ -46,6 +46,8 @@ class GAConfig:
     sigma_mm: float = 2.0
     oversample: int = 2
     max_expand: int = 40_000
+    ripup: int = 0                # tentativas de rip-up/negociação por roteamento (0 = guloso puro); só age se houver falha
+    polish: int = 0               # passadas de polimento (refaz cada rede com as demais fixas) em redes completas
     eval_workers: int = 1         # processos para os roteamentos de cada lote (1 = sequencial)
     seed_mode: str = "random"    # "random" | "mixed" (aleatório + força + prateleiras + perturbação)
     compact_frac: float = 0.0     # fração de filhos que passam por compactação local (gravidade em direção ao centro)
@@ -86,8 +88,8 @@ def _init_worker(board: Board) -> None:
 
 
 def _route_job(a):
-    pl, order, max_expand, retries = a
-    return route(_W["b"], pl, order, max_expand=max_expand, retries=retries)
+    pl, order, max_expand, retries, ripup, polish = a
+    return route(_W["b"], pl, order, max_expand=max_expand, retries=retries, ripup=ripup, polish=polish)
 
 
 class Problem:
@@ -312,7 +314,7 @@ class Problem:
     # ---- avaliação
     def _key(self, ind: Ind, cfg: GAConfig, retries: int) -> bytes:
         return (ind.pos.tobytes() + ind.rot.tobytes() + np.argsort(ind.key).astype(np.int16).tobytes()
-                + bytes([retries]) + repr((cfg.mode, cfg.alpha, cfg.beta, cfg.max_expand)).encode())
+                + bytes([retries]) + repr((cfg.mode, cfg.alpha, cfg.beta, cfg.max_expand, cfg.ripup, cfg.polish)).encode())
 
     def _illegal_route(self, conf: int) -> RouteResult:
         # layout ilegal (legalize não achou lugar): não roteia, conta como todos os pinos abertos
@@ -337,9 +339,10 @@ class Problem:
                 todo[key] = (pl, order, conf)
         jobs = [(k, v) for k, v in todo.items() if not v[2]]
         if self.pool is not None and len(jobs) > 1:
-            routed = self.pool.map(_route_job, [(v[0], v[1], cfg.max_expand, retries) for _, v in jobs], chunksize=1)
+            routed = self.pool.map(_route_job, [(v[0], v[1], cfg.max_expand, retries, cfg.ripup, cfg.polish) for _, v in jobs], chunksize=1)
         else:
-            routed = [route(self.b, v[0], v[1], max_expand=cfg.max_expand, retries=retries) for _, v in jobs]
+            routed = [route(self.b, v[0], v[1], max_expand=cfg.max_expand, retries=retries, ripup=cfg.ripup,
+                       polish=cfg.polish) for _, v in jobs]
         res_of = {k: r for (k, _), r in zip(jobs, routed)}
         for key, (pl, order, conf) in todo.items():
             res = res_of[key] if not conf else self._illegal_route(conf)

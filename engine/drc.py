@@ -111,14 +111,8 @@ def check(board: Board, layout: Layout, outline: Rect | None = None) -> list[Vio
     # --- conectividade (união-busca sobre cobre da mesma rede que se toca/sobrepõe na mesma camada)
     for n in board.nets:
         pins = [(r, p) for r, p in n.pins]
-        if R.is_plane(n):
-            for r, p in pins:
-                pr = pad_rect(board.comp(r).fp.pads[[q.name for q in board.comp(r).fp.pads].index(p)], full[r])
-                if not any(v.net == n.name and pr.inflate(1_000_000).intersects(Rect(v.at[0] - 1, v.at[1] - 1, v.at[0] + 1, v.at[1] + 1))
-                           for v in layout.vias):
-                    vio.append(Violation("open", f"{n.name} {r}.{p} sem via ao plano"))
-            continue
-        if len(pins) < 2:
+        plane = R.is_plane(n)
+        if len(pins) < (1 if plane else 2):
             continue
         mine = [it for it in items if it[0] == n.name]
         parent = list(range(len(mine)))
@@ -134,6 +128,13 @@ def check(board: Board, layout: Layout, outline: Rect | None = None) -> list[Vio
                 if (ia[2] == ib[2] and ia[3].gap(ib[3]) == 0) or (ia[5] == ib[5] and ia[4] != 'track'):
                     parent[find(a)] = find(b)
         pad_ids = [f"{r}.{p}" for r, p in pins]
+        if plane:   # cada pino precisa estar ligado (por cobre) a uma via ao plano
+            via_roots = {find(k) for k, it in enumerate(mine) if it[4] == "via"}
+            for pid in pad_ids:
+                idx = [k for k, it in enumerate(mine) if it[4] == "pad" and it[5] == pid]
+                if not idx or find(idx[0]) not in via_roots:
+                    vio.append(Violation("open", f"{n.name} {pid} sem via ao plano"))
+            continue
         roots = set()
         for pid in pad_ids:
             idx = [k for k, it in enumerate(mine) if it[4] == "pad" and it[5] == pid]

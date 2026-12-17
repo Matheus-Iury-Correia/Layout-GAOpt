@@ -326,3 +326,49 @@ def test_layer_stacks_route_and_pass_drc():
         r = route(b2, pl)
         assert {t.layer for t in r.tracks} <= set(kw["layers"])
         assert check(b2, Layout(pl, r.tracks, r.vias)) == [] or not r.complete
+
+
+def _tight_layouts(n, squeeze=3, seed=0):
+    from engine.ga import Problem
+    b, pl0 = make_halfbridge()
+    P = Problem(b)
+    rng = np.random.default_rng(seed)
+    out = []
+    while len(out) < n:
+        ind = P.seed_ind(rng, pl0)
+        for _ in range(squeeze):
+            ind = P.compact(ind, rng, 1.0, 60)
+        if not P.conflicts(ind):
+            out.append((P.placements(ind), [P.netnames[i] for i in np.argsort(ind.key)]))
+    return b, out
+
+
+def test_ripup_completes_more_and_passes_drc():
+    b, lays = _tight_layouts(12)
+    greedy = ripped = 0
+    for pl, order in lays:
+        g = route(b, pl, order)
+        r = route(b, pl, order, ripup=40)
+        greedy += g.open_pins
+        ripped += r.open_pins
+        assert r.open_pins <= g.open_pins
+        if r.complete:
+            assert check(b, Layout(pl, r.tracks, r.vias)) == []
+    assert ripped < greedy
+
+
+def test_default_router_is_deterministic_and_ripup_off_by_default():
+    b, lays = _tight_layouts(2, seed=5)
+    pl, order = lays[0]
+    a, c = route(b, pl, order), route(b, pl, order)
+    assert a.tracks == c.tracks and a.ripups == 0
+    assert route(b, pl, order, ripup=0).tracks == a.tracks
+
+
+def test_no_duplicate_or_close_same_net_vias():
+    b, lays = _tight_layouts(10, seed=2)
+    for pl, order in lays:
+        r = route(b, pl, order, ripup=40)
+        pts = [(v.net, v.at) for v in r.vias]
+        assert len(pts) == len(set(pts))
+        assert all(x.kind != "hole_gap" for x in check(b, Layout(pl, r.tracks, r.vias)))
