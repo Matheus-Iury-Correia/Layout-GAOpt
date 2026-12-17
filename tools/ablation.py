@@ -36,6 +36,8 @@ VARIANTS = {
     "O_K+over3": dict(**{**J, "ripup": 40, "oversample": 3}),
     "P_K+analitica40": dict(**{**J, "ripup": 40, "analytic_frac": 0.4}),
     "Q_K+analitica40+rudy": dict(**{**J, "ripup": 40, "analytic_frac": 0.4, "prescreen": "rudy"}),
+    "R_K+dir1": dict(**{**J, "ripup": 40, "prefdir": ("H", "V", "H"), "wrong": 1}),
+    "S_K+dir2": dict(**{**J, "ripup": 40, "prefdir": ("H", "V", "H"), "wrong": 2}),
     "L_J+ripup+polish": dict(**{**J, "ripup": 40, "polish": 1}),
     "G_D+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, qd_frac=0.3),
     "H_D+sementes+nichos": dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed", qd_frac=0.3),

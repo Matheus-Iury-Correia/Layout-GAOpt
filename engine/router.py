@@ -146,6 +146,8 @@ class _Session:
         self._via_ok = None
         self._drill = 0
         self.via_cost = rules.via_cost
+        self.prefdir: tuple = ()          # por camada de grade: 'H', 'V' ou '' (sem preferência)
+        self.wrong = 0                    # custo extra do passo na direção não preferida
 
     # ---------- máscaras ----------
     def _edge(self, radius: int) -> np.ndarray:
@@ -249,11 +251,14 @@ class _Session:
                 return None
             if li == NL:
                 continue
+            pd_ = self.prefdir[li] if self.wrong else ""
             for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 a, b = i + di, j + dj
                 if 0 <= a < nx and 0 <= b < ny and not blk[li][b, a]:
                     t = (li, a, b)
                     ng = gcur + 1 + (int(cost[li][b, a]) if cost is not None else 0)
+                    if pd_ and ((pd_ == "H") != (di != 0)):
+                        ng += self.wrong
                     if ng < gs.get(t, 1 << 30):
                         gs[t] = ng
                         par[t] = s
@@ -604,11 +609,12 @@ class _Session:
 
 def route(board: Board, pl: dict[str, Placement], order: list[str] | None = None, *,
           max_expand: int = 40_000, retries: int = 0, window: Rect | None = None,
-          ripup: int = 0, polish: int = 0, polish_via: float = 1.0) -> RouteResult:
+          ripup: int = 0, polish: int = 0, polish_via: float = 1.0,
+          prefdir: tuple = (), wrong: int = 0) -> RouteResult:
     best: RouteResult | None = None
     order = list(order) if order else [n.name for n in board.nets]
     for attempt in range(retries + 1):
-        res = _route_once(board, pl, order, max_expand, window, ripup, polish, polish_via)
+        res = _route_once(board, pl, order, max_expand, window, ripup, polish, polish_via, prefdir, wrong)
         if best is None or res.open_pins < best.open_pins:
             best = res
         if res.complete or attempt == retries:
@@ -620,8 +626,9 @@ def route(board: Board, pl: dict[str, Placement], order: list[str] | None = None
 
 
 def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_expand: int,
-                window: Rect | None, ripup: int = 0, polish: int = 0, polish_via: float = 1.0) -> RouteResult:
+                window: Rect | None, ripup: int = 0, polish: int = 0, polish_via: float = 1.0, prefdir: tuple = (), wrong: int = 0) -> RouteResult:
     S = _Session(board, pl, max_expand, window)
+    S.prefdir, S.wrong = tuple(prefdir), wrong
     for name in order:
         S.route_net(name)
     if ripup:
