@@ -43,7 +43,13 @@ sem fato novo (coluna "Só reabrir se").
 
 | E-20 | R3 direção preferida por camada (`prefdir=("H","V","H")`, `wrong`=1/2/4) no roteador, layouts apertados (10 meia ponte, 8 ponte completa) | ponte completa: guloso abertos 34→14–23, rip-up 3→0–1, mas comprimento +25–50 % e vias +65–90 %; meia ponte: vias +33–63 %, comprimento ≈ igual | **COMPROMISSO** roteabilidade × vias | decidir no GA (E-21) |
 | E-21 | R3 no GA: K vs `R_K+dir1` vs `S_K+dir2` | meia ponte 6 sem.: HV 0,539 / 0,533 / 0,540, áreas 226/228/229 (sem efeito). Ponte completa, 4 sem. (K vs dir1): área 1005, 890, 889, 863 (média 912) vs 923, 851, 958, 942 (média 919); HV médio 0,277 vs 0,286. `dir2` (2 sem.) pior: 1054/920 | **SEM GANHO** (as 2 primeiras sementes sugeriam −6 %, desapareceu com 4) | opção desligada. Lição L-11 |
+| L-12 | Benchmark de rip-up com layouts filtrados por "rip-up completa" é viciado por construção (8/8 trivial). Filtrar só pela condição de partida (ordem natural falha). |
 | L-11 | Comparações com 1–2 sementes na ponte completa enganam: variação entre sementes ≈ ±60 mm² (7 %). Só tirar conclusão com ≥ 4 sementes ou testes pareados. | | |
+
+| E-22 | Features por rede × ordem (10 layouts ponte completa, 40 ordens aleatórias + 26 heurísticas cada) | dificuldade ~ folga entre pads (ρ −0,40), potência (+0,24), pinos (+0,20); HPWL ≈ 0; posição individual ρ < 0,15. Heurística "difícil primeiro" (`min_gap+`, `pins−`, `power−`, score) 3,4–3,7 abertos vs 5,5 aleatório | **ACHADO** | `docs/ORDEM_DAS_REDES.md` |
+| E-23 | Busca de ordem em layouts onde rip-up(40) falha (6, ponte completa) | rip-up 200/600: 0/6. Guiada+rip-up(8 rot.): 4/6 em 12,7 s. Aleatória+rip-up: 3/6 em 17,5 s | **ADOTADO** como etapa 2 do resgate (`search_order`, `order_k`) | — |
+| E-24 | `order_k` no GA | com rip-up: idêntico à base (nada a resgatar). Sem rip-up, ponte completa: factíveis 4–8 % → 29–33 %, tempo ~3×. Meia ponte sem rip-up: HV 0,499 vs 0,514 (pior, gasta orçamento) | **OPÇÃO** (cenário de estresse), desligada | — |
+| E-25 | `order_seeds=0.5` (sementes com ordem heurística) | meia ponte: diversidade +31 %, HV −4 % (p 0,88 contra). Ponte completa 4 sem.: HV 0,306 vs 0,277 (p 0,10), área 899 vs 912 | **INCONCLUSIVO** (promissor na ponte completa) | repetir com ≥ 6 sementes |
 
 ## Bugs e lições (não repetir)
 | ID | Lição |
@@ -68,7 +74,7 @@ sem fato novo (coluna "Só reabrir se").
 | P-02 | Busca por novidade como objetivo de seleção |
 | P-03 | ~~Slide de evolução do circuito~~ — **adiado pelo autor** (fora da PoC; retomar no desenvolvimento completo) |
 | P-04 | Bateria na ponte completa com ≥ 3 sementes (hoje só um teste de tempo e uma semente por pilha) |
-| P-05 | Etapa R: rip-up/negociação feitos, limpeza (R4) feita e sem ganho (E-17/E-18); R3 (direção preferida) feito e sem ganho no GA (E-20/E-21); falta ordem das redes (R2) — `docs/PLANO_ROTEAMENTO_E_CAMADAS.md` |
+| P-05 | Etapa R: rip-up/negociação feitos, limpeza (R4) feita e sem ganho (E-17/E-18); R3 (direção preferida) feito e sem ganho no GA (E-20/E-21); R2 (ordem das redes) feito: E-22..E-25 — `docs/PLANO_ROTEAMENTO_E_CAMADAS.md` |
 | P-06 | Menor pilha de camadas por solução / compactação de camadas / camadas como objetivo |
 | P-07 | ~~Pré-triagem por roteabilidade~~ — **implementada e inconclusiva** (E-14) |
 | P-08 | ~~Sementes analíticas~~ — **implementadas e inconclusivas** (E-15); posicionamento nas duas faces segue pendente |

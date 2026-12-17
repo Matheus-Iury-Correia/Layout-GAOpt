@@ -20,6 +20,7 @@ import numpy as np
 from engine.drc import check
 from engine.model import (Board, Layout, Placement, Rect, all_placements, courtyard, mm, pad_net_map, pad_rect,
                           pads_bbox)
+from engine.ordering import heuristic_order, net_features, search_order
 from engine.router import RouteResult, route
 
 SNAP = 125_000
@@ -50,6 +51,9 @@ class GAConfig:
     ripup: int = 0                # tentativas de rip-up/negociação por roteamento (0 = guloso puro); só age se houver falha
     prefdir: tuple = ()           # direção preferida por camada de grade, ex.: ("H","V","H"); () = sem preferência
     wrong: int = 0                # custo extra do passo contra a direção preferida
+    order_k: int = 0              # indivíduos/geração/ilha com falhas que recebem busca de ORDEM das redes (layout fixo)
+    order_budget: int = 8         # roteamentos por indivíduo na busca de ordem (contam no orçamento)
+    order_seeds: float = 0.0      # fração das sementes cuja ordem de redes vem de uma heurística (dificuldade primeiro)
     polish: int = 0               # passadas de polimento (refaz cada rede com as demais fixas) em redes completas
     eval_workers: int = 1         # processos para os roteamentos de cada lote (1 = sequencial)
     analytic_frac: float = 0.0    # fração das sementes "mixed" vinda do posicionamento quadrático
@@ -101,6 +105,7 @@ class Problem:
     def __init__(self, board: Board):
         self.b = board
         self.analytic_frac = 0.0
+        self.order_seed_frac = 0.0
         self.mov = list(board.movable)
         self.n = len(self.mov)
         self.netnames = [n.name for n in board.nets]
@@ -365,6 +370,14 @@ class Problem:
             ind = self._seed_once(rng, initial)
             if not self.conflicts(ind):
                 break
+        if self.order_seed_frac > 0 and rng.random() < self.order_seed_frac and not self.conflicts(ind):
+            kind = ("min_gap+", "pins-", "power-", "score", "mean_gap+", "hpwl+", "hpwl-")[int(rng.integers(7))]
+            o = heuristic_order(self.b, net_features(self.b, self.placements(ind)), kind)
+            for _ in range(int(rng.integers(0, 4))):          # pequena perturbação: sementes da mesma heurística diferem
+                a, c = rng.integers(0, len(o), 2)
+                o[a], o[c] = o[c], o[a]
+            pos = {n: k / len(o) for k, n in enumerate(o)}
+            ind.key = np.array([pos[n] for n in self.netnames])
         return ind
 
     def _seed_once(self, rng: np.random.Generator, initial: dict | None) -> Ind:
@@ -623,6 +636,7 @@ class History:
     archive: list = field(default_factory=list)    # fronteira factível acumulada [(area, length, vias, ind)]
     snapshots: list = field(default_factory=list)  # melhores indivíduos ao longo da convergência (até 6)
     rescues: dict = field(default_factory=lambda: {"tried": 0, "ok": 0})
+    order_rescues: dict = field(default_factory=lambda: {"tried": 0, "ok": 0, "partial": 0})
     restarts: int = 0
 
 
@@ -669,6 +683,7 @@ def _run(P, board, cfg, initial, ref, callback, rng):
     islands: list[list[Ind]] = []
     for i in range(cfg.islands):
         P.analytic_frac = cfg.analytic_frac if cfg.seed_mode == "mixed" else 0.0
+        P.order_seed_frac = cfg.order_seeds if cfg.seed_mode == "mixed" else 0.0
         pop = [P.seed_ind(rng, initial) if cfg.seed_mode == "mixed" else P.random_ind(rng) for _ in range(isz)]
         if i == 0 and initial is not None:
             pop[0] = P.from_placements(initial, rng)
@@ -728,6 +743,24 @@ def _run(P, board, cfg, initial, ref, callback, rng):
                 keep = select(pr, np.zeros(len(kids)), len(pop))
                 kids = [kids[i] for i in keep]
             P.evaluate_many(kids, cfg)
+            # --- resgate por reordenação das redes (layout fixo)
+            if cfg.order_k > 0:
+                cand = [i for i in pop + kids if i.ev and i.ev.open_pins > 0 and not i.ev.conflicts
+                        and i.ev.open_pins / max(i.ev.total_pins, 1) <= cfg.rescue_cap]
+                cand.sort(key=lambda i: i.ev.open_pins)
+                for src in cand[: cfg.order_k]:
+                    H.order_rescues["tried"] += 1
+                    o0 = [P.netnames[j] for j in np.argsort(src.key)]
+                    o, r, used = search_order(P.b, P.placements(src), o0, cfg.order_budget,
+                                              np.random.default_rng(int(rng.integers(1 << 31))),
+                                              max_expand=cfg.max_expand, ripup=cfg.ripup)
+                    P.evals += used
+                    if r.open_pins < src.ev.open_pins:
+                        pos = {n: k / len(o) for k, n in enumerate(o)}
+                        new = Ind(src.pos.copy(), src.rot.copy(), np.array([pos[n] for n in P.netnames]), None)
+                        P.evaluate(new, cfg)
+                        kids.append(new)
+                        H.order_rescues["ok" if new.ev.feasible else "partial"] += 1
             # --- resgate de poucos
             if cfg.rescue_k > 0:
                 cand = [i for i in pop + kids if i.ev and i.ev.open_pins > 0
@@ -787,7 +820,7 @@ def _run(P, board, cfg, initial, ref, callback, rng):
         div = float(np.mean(np.std(xs, 0))) / 1e6 if len(xs) > 1 else 0.0
         best_a = min((a[0] for a in H.archive), default=float("nan"))
         row = dict(gen=gen, evals=P.evals, hv=hv, best_area=best_a, feas_frac=len(feas) / len(allp),
-                   diversity=div, rescues=dict(H.rescues), restarts=H.restarts,
+                   diversity=div, rescues=dict(H.rescues), order_rescues=dict(H.order_rescues), restarts=H.restarts,
                    mean_open=float(np.mean([i.ev.open_pins for i in allp])),
                    coverage=len({P.descriptor(i) for i in allp}), qd_cells=len(qd))
         H.rows.append(row)

@@ -412,3 +412,33 @@ def test_cleanup_and_pareto_polish_never_worsen_and_keep_drc():
         r2, tr2, vi2 = out
         assert ln(tr2) <= ln(r.tracks) and len(vi2) <= len(r.vias)
         assert check(b, Layout(pl, tr2, vi2)) == []
+
+
+def test_ordering_features_heuristics_and_search():
+    from engine.ordering import FEATURES, heuristic_order, net_features, search_order
+    b, lays = _tight_layouts(3, seed=11)
+    pl, order = lays[0]
+    f = net_features(b, pl)
+    assert f and all(set(FEATURES) <= set(v) for v in f.values())
+    names = sorted(n.name for n in b.nets)
+    for kind in ("natural", "score", "min_gap+", "pins-", "hpwl+", "power-"):
+        assert sorted(heuristic_order(b, f, kind)) == names
+    start = [n.name for n in b.nets]
+    base = route(b, pl, start)
+    o, r, used = search_order(b, pl, start, 6, np.random.default_rng(0))
+    assert sorted(o) == names and used <= 6
+    assert r.open_pins <= base.open_pins
+    if r.complete:
+        assert check(b, Layout(pl, r.tracks, r.vias)) == []
+
+
+def test_ga_with_order_rescue_and_order_seeds_runs_and_passes_drc():
+    from engine.ga import GAConfig, best_solution, reference_point, run
+    b, pl = make_halfbridge()
+    ref = reference_point(b, n=4)
+    cfg = GAConfig(pop=8, max_evals=50, seed=2, mode="penalized", seed_mode="mixed", order_k=2, order_budget=4,
+                   order_seeds=0.5, compact_frac=0.5)
+    P, H = run(b, cfg, pl, ref)
+    assert "order_rescues" in H.rows[-1]
+    sol = best_solution(P, H)
+    assert sol is None or sol[3] == []
