@@ -69,6 +69,13 @@ def cmd_status(nome):
             print(f"  {b:11} {v:30} {n}/{ns}")
 
 
+def estimativa(j):
+    """Segundos esperados (2 execuções simultâneas em 2 núcleos): medidos na bateria rápida e nos primeiros blocos."""
+    b, v, s, e, p = j
+    por_aval = 0.40 if b == "inverter" else 0.11
+    return por_aval * e * (2.9 if "BASE" in v else 1.15)
+
+
 def cmd_run(nome, seg, teto_total_h, workers, max_seconds):
     est = ler_estado(nome)
     if est["segundos"] > teto_total_h * 3600:
@@ -78,12 +85,15 @@ def cmd_run(nome, seg, teto_total_h, workers, max_seconds):
     if not pend:
         print("nada pendente")
         return
+    pend.sort(key=lambda j: ("BASE" in j[1], j[0] != "inverter", j[2]))     # baselines por último e em pares
     t0 = time.time()
     feitos = 0
     with Pool(workers) as pool:
         i = 0
-        while i < len(pend) and time.time() - t0 < seg:
+        while i < len(pend):
             lote = pend[i:i + workers]
+            if time.time() - t0 + max(estimativa(j) for j in lote) > seg:
+                break                                    # o lote não cabe no orçamento deste bloco
             i += workers
             for r in pool.map(ablation.one, lote, chunksize=1):
                 feitos += 1

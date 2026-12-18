@@ -51,6 +51,10 @@ sem fato novo (coluna "Só reabrir se").
 | E-24 | `order_k` no GA | com rip-up: idêntico à base (nada a resgatar). Sem rip-up, ponte completa: factíveis 4–8 % → 29–33 %, tempo ~3×. Meia ponte sem rip-up: HV 0,499 vs 0,514 (pior, gasta orçamento) | **OPÇÃO** (cenário de estresse), desligada | — |
 | E-25 | `order_seeds=0.5` (sementes com ordem heurística) | meia ponte: diversidade +31 %, HV −4 % (p 0,88 contra). Ponte completa 4 sem.: HV 0,306 vs 0,277 (p 0,10), área 899 vs 912 | **INCONCLUSIVO** (promissor na ponte completa) | repetir com ≥ 6 sementes |
 
+| E-26 | **Bateria completa** (`tools/bateria.py`, relatório `experiments/bateria_completa.md`): ponte completa 450 aval. × 5 sementes; meia ponte 800 aval. × 8 sementes; 130 execuções, 117 min, 0 paradas forçadas, DRC 0 em todas | Rip-up (K vs W): ponte completa HV 0,313 vs 0,259, área 898 vs 1016 mm², factíveis 95 vs 11 %, 5/5 sementes melhores; meia ponte sem diferença (0,553 vs 0,551). RUDY, sementes analíticas e sementes com ordem: nenhum efeito significativo na ponte completa (HV −0,017, −0,010, +0,013). Meia ponte: F_RAO 0,576 vs 0,553 (8/8 sementes, p Holm 0,07), efeito principal das sementes analíticas t = +2,2; **não replica** na ponte completa (F_RAO 0,299 vs 0,313) | **RIP-UP CONFIRMADO; RUDY/analíticas/ordem sem ganho robusto** | ≥ 15 sementes na ponte completa (potência) |
+| E-27 | Baseline busca aleatória + compactação (`random_search`) vs GA (mesmas avaliações, mesmo roteador) | Ponte completa: GA HV 0,313 vs 0,292 (4/5 sementes), mas o baseline acha **áreas menores** (média 846 vs 898 mm², 4/5 sementes) e mais diversidade (8,0 vs 5,4), com 72 % factíveis e **3,2× o tempo** por avaliação. Meia ponte: GA 0,553 vs 0,536 (5/8), áreas iguais (223 vs 222) | **ACHADO IMPORTANTE**: o ganho do GA sobre busca aleatória + compactação é pequeno em HV e inexistente em área; falta comparação por tempo igual | comparar a tempo igual e com ≥ 15 sementes |
+| L-13 | Com n = 5 pares, o menor p do Wilcoxon bilateral é 0,0625; com Holm sobre 9 comparações nada pode ser significativo. Planejar potência: desvio do ΔHV pareado ≈ 0,03 na ponte completa ⇒ ~16 pares para detectar 0,015. |
+
 ## Bugs e lições (não repetir)
 | ID | Lição |
 |---|---|
@@ -73,7 +77,7 @@ sem fato novo (coluna "Só reabrir se").
 | P-01 | ~~Rip-up real no roteador~~ — **feito** (E-11/E-12) |
 | P-02 | Busca por novidade como objetivo de seleção |
 | P-03 | ~~Slide de evolução do circuito~~ — **adiado pelo autor** (fora da PoC; retomar no desenvolvimento completo) |
-| P-04 | Bateria na ponte completa com ≥ 3 sementes (hoje só um teste de tempo e uma semente por pilha) |
+| P-04 | ~~Bateria na ponte completa~~ — feita com 5 sementes (E-26); repetir com ≥ 15 para decidir RUDY/analíticas/ordem e a comparação a tempo igual com o baseline (E-27) |
 | P-05 | Etapa R: rip-up/negociação feitos, limpeza (R4) feita e sem ganho (E-17/E-18); R3 (direção preferida) feito e sem ganho no GA (E-20/E-21); R2 (ordem das redes) feito: E-22..E-25 — `docs/PLANO_ROTEAMENTO_E_CAMADAS.md` |
 | P-06 | Menor pilha de camadas por solução / compactação de camadas / camadas como objetivo |
 | P-07 | ~~Pré-triagem por roteabilidade~~ — **implementada e inconclusiva** (E-14) |
