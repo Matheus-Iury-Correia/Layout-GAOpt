@@ -1,0 +1,231 @@
+"""Servidor HTTP local (somente 127.0.0.1): arquivos estáticos de web/, API JSON e Server-Sent Events."""
+from __future__ import annotations
+
+import json
+import mimetypes
+import re
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from app import boards as B
+from app.controller import FINAL, RunManager
+from app.schema import schema
+from app.serializers import board_info, layout_json
+
+WEB = B.ROOT / "web"
+HIST = B.ROOT / "experiments"
+MAX_BODY = 8 * 1024 * 1024
+
+
+def history_curves() -> list[dict]:
+    """Curvas históricas (baterias de experimentos) para sobrepor às execuções ao vivo."""
+    out = []
+    for f in sorted(HIST.glob("bateria_*.json")):
+        try:
+            d = json.loads(f.read_text())
+        except Exception:  # noqa: BLE001
+            continue
+        for r in d.get("resultados", []) if isinstance(d, dict) else []:
+            conv = r.get("curve")
+            if conv:
+                rows = [dict(evals=c[0], hv=c[1], best_area=c[2], diversity=c[3], t=c[4]) for c in conv]
+                out.append(dict(source=f.name, board=r.get("board"), variant=r.get("variant"), seed=r.get("seed"), rows=rows))
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "pcb-compactor"
+    mgr: RunManager = None  # preenchido em make_server
+
+    def log_message(self, *a):  # silencioso
+        pass
+
+    # ---------- util
+    def _json(self, obj, code=200):
+        data = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _err(self, code, msg):
+        self._json({"error": msg}, code)
+
+    def _local_ok(self) -> bool:
+        host = (self.headers.get("Host") or "").split(":")[0]
+        if host not in ("127.0.0.1", "localhost"):
+            return False
+        org = self.headers.get("Origin")
+        if org and (urlparse(org).hostname not in ("127.0.0.1", "localhost")):
+            return False
+        return True
+
+    def _body(self) -> bytes:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            raise ValueError("corpo grande demais")
+        return self.rfile.read(n) if n else b""
+
+    # ---------- métodos
+    def do_GET(self):
+        if not self._local_ok():
+            return self._err(403, "host não permitido")
+        u = urlparse(self.path)
+        p = u.path
+        try:
+            if p.startswith("/api/"):
+                return self._api_get(p, parse_qs(u.query))
+            return self._static(p)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:  # noqa: BLE001
+            self._err(500, f"{type(e).__name__}: {e}")
+
+    def do_POST(self):
+        if not self._local_ok():
+            return self._err(403, "origem não permitida")
+        u = urlparse(self.path)
+        try:
+            body = self._body()
+            if u.path == "/api/runs":
+                d = json.loads(body or b"{}")
+                r = self.mgr.create(d.get("board", "halfbridge"), d.get("params", {}), d.get("label", ""))
+                return self._json(r.summary(), 201)
+            m = re.fullmatch(r"/api/runs/(\w+)/stop", u.path)
+            if m:
+                return self._json({"ok": self.mgr.stop(m[1])})
+            if u.path == "/api/boards/upload":
+                name = Path(parse_qs(u.query).get("name", ["placa.kicad_pcb"])[0]).name
+                if not name.endswith(".kicad_pcb"):
+                    name += ".kicad_pcb"
+                B.UPLOADS.mkdir(parents=True, exist_ok=True)
+                (B.UPLOADS / name).write_bytes(body)
+                try:
+                    b, _ = B.load(f"kicad:{name}")
+                except Exception as e:  # noqa: BLE001
+                    (B.UPLOADS / name).unlink(missing_ok=True)
+                    return self._err(400, f"não foi possível importar: {e}")
+                return self._json({"id": f"kicad:{name}", "components": len(b.components)}, 201)
+            self._err(404, "rota inexistente")
+        except (ValueError, KeyError, json.JSONDecodeError) as e:
+            self._err(400, str(e))
+        except Exception as e:  # noqa: BLE001
+            self._err(500, f"{type(e).__name__}: {e}")
+
+    def do_DELETE(self):
+        if not self._local_ok():
+            return self._err(403, "origem não permitida")
+        m = re.fullmatch(r"/api/runs/(\w+)", urlparse(self.path).path)
+        if not m:
+            return self._err(404, "rota inexistente")
+        self._json({"ok": self.mgr.delete(m[1])})
+
+    # ---------- API GET
+    def _api_get(self, p, q):
+        mg = self.mgr
+        if p == "/api/boards":
+            return self._json(B.listing())
+        if p == "/api/schema":
+            return self._json(schema())
+        if p == "/api/history":
+            return self._json(history_curves())
+        m = re.fullmatch(r"/api/boards/([^/]+)/initial", p)
+        if m:
+            from urllib.parse import unquote
+            board, init = B.load(unquote(m[1]))
+            return self._json({"info": board_info(board), "layout": layout_json(board, init)})
+        if p == "/api/runs":
+            return self._json([mg.runs[i].summary() for i in mg.order])
+        m = re.fullmatch(r"/api/runs/(\w+)", p)
+        if m:
+            r = mg.runs.get(m[1])
+            if not r:
+                return self._err(404, "execução inexistente")
+            d = r.summary()
+            d.update(rows=r.rows, front=r.front, info=r.info, n_solutions=len(r.solutions))
+            return self._json(d)
+        m = re.fullmatch(r"/api/runs/(\w+)/solutions(?:/(\d+))?", p)
+        if m:
+            r = mg.runs.get(m[1])
+            if not r:
+                return self._err(404, "execução inexistente")
+            if m[2] is None:
+                return self._json([dict(i=i, area=s["area"], length=s["length"], n_vias=s["n_vias"], drc=s["drc"])
+                                   for i, s in enumerate(r.solutions)])
+            i = int(m[2])
+            return self._json(r.solutions[i]) if i < len(r.solutions) else self._err(404, "solução inexistente")
+        m = re.fullmatch(r"/api/runs/(\w+)/initial", p)
+        if m:
+            r = mg.runs.get(m[1])
+            return self._json(r.initial or {}) if r else self._err(404, "execução inexistente")
+        m = re.fullmatch(r"/api/runs/(\w+)/events", p)
+        if m:
+            r = mg.runs.get(m[1])
+            return self._sse(r) if r else self._err(404, "execução inexistente")
+        self._err(404, "rota inexistente")
+
+    def _sse(self, r):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "keep-alive")
+        self.end_headers()
+
+        def send(kind, data):
+            self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+            self.wfile.flush()
+
+        with r.cond:
+            idx = len(r.events)
+            snap = dict(info=r.info, initial=r.initial, rows=list(r.rows), front=list(r.front), status=r.status,
+                        summary=r.summary(), n_solutions=len(r.solutions))
+        send("snapshot", snap)
+        if r.status in FINAL:
+            return send("end", r.summary())
+        last_beat = time.time()
+        while True:
+            with r.cond:
+                if idx >= len(r.events):
+                    r.cond.wait(timeout=5)
+                batch = r.events[idx:]
+                idx += len(batch)
+            for kind, data in batch:
+                send(kind, data)
+                if kind == "end":
+                    return
+            if not batch and time.time() - last_beat > 10:
+                self.wfile.write(b": ping\n\n")
+                self.wfile.flush()
+                last_beat = time.time()
+
+    # ---------- estáticos
+    def _static(self, p):
+        rel = "index.html" if p in ("/", "") else p.lstrip("/")
+        f = (WEB / rel).resolve()
+        if WEB.resolve() not in f.parents and f != WEB.resolve() or not f.is_file():
+            return self._err(404, "não encontrado")
+        data = f.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", (mimetypes.guess_type(f.name)[0] or "application/octet-stream") +
+                         ("; charset=utf-8" if f.suffix in (".html", ".js", ".css", ".mjs") else ""))
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def make_server(port: int = 8765, persist: bool = True) -> Server:
+    mgr = RunManager(persist_dir=(B.RUNS / "finished") if persist else None)
+    h = type("H", (Handler,), {"mgr": mgr})
+    srv = Server(("127.0.0.1", port), h)
+    srv.manager = mgr
+    return srv

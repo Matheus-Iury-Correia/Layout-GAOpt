@@ -1,0 +1,25 @@
+# Interface local (web) — MVC
+
+Uso: `python -m app --port 8765` e abrir http://127.0.0.1:8765 (somente 127.0.0.1; nada sai da máquina; sem CDN).
+
+## Arquitetura
+| Camada | Onde | Papel |
+|---|---|---|
+| Modelo | `engine/` | placa, GA, roteador, DRC (inalterado; ganhou os ganchos `should_stop`, `progress` e `GAConfig.recommended()`) |
+| Controlador | `app/controller.py`, `app/schema.py` | `RunManager`: cada execução roda em **processo próprio** (fork), fila (1 por vez), parada suave por evento + `terminate` após 20 s, vigia de tempo (`max_seconds`+120 s), parâmetros validados/limitados (parada forçada ≤ 3600 s), persistência em `runs/finished/` |
+| Backend HTTP | `app/server.py`, `app/serializers.py`, `app/boards.py` | API JSON + Server-Sent Events, estáticos de `web/`, importação de `.kicad_pcb`, histórico das baterias; rejeita `Host`/`Origin` não locais (CSRF/DNS rebinding) |
+| Visão | `web/` (JS puro, ES modules, sem build) | projeto de front-end independente: fala só com a API |
+
+## API
+`GET /api/boards|schema|history|runs`, `POST /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/events` (SSE: snapshot, row, front, status, end), `POST /api/runs/{id}/stop`, `DELETE /api/runs/{id}`, `GET /api/runs/{id}/solutions[/i]`, `GET /api/boards/{id}/initial`, `POST /api/boards/upload?name=x.kicad_pcb`.
+O formulário é montado a partir de `/api/schema`: um parâmetro novo no motor só precisa entrar em `app/schema.py`.
+
+## Flexibilidade da tela
+- Painéis em grade de 12 colunas: arrastar pelo cabeçalho, redimensionar pelo canto, teclado (setas / Shift+setas), maximizar (duplo clique), fechar, **adicionar quantos painéis quiser** (vários gráficos de convergência com métricas distintas, vários Pareto com eixos distintos, vários layouts para comparar “antes × depois” ou duas execuções).
+- Disposições prontas (Monitoramento, Comparação, Foco no layout, Dois layouts) + disposição personalizada salva em `localStorage`.
+- Gráficos: zoom por roda/seleção, Shift+arrastar = pan, duplo clique = restaurar, legenda liga/desliga, log Y, métricas e eixos escolhíveis, sobreposição de várias execuções e **média histórica** das baterias (`experiments/bateria_*.json`).
+- Layout: camadas, vias, pads, courtyard, refs, destaque por rede, pan/zoom; clicar num ponto do Pareto abre a solução no painel de layout.
+- Tema claro/escuro (segue o sistema), responsivo (≤ 820 px os painéis empilham), foco visível, rótulos ARIA.
+
+## Limites conhecidos
+Sem edição manual do layout; DRC mostrado é o próprio do projeto; importação KiCad usa `engine/fenolite_io` (Altium segue não validado); sem autenticação (uso local de um usuário).

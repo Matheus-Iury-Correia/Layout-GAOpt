@@ -65,6 +65,14 @@ class GAConfig:
     qd_frac: float = 0.0          # fração de pais sorteados do arquivo de nichos (qualidade-diversidade)
     seed: int = 0
 
+    @classmethod
+    def recommended(cls, **over) -> "GAConfig":
+        """Configuração adotada (variante K da ablação: ilhas + compactação + rip-up 40). Ver memory/DECISOES.md E-11/E-12."""
+        base = dict(mode="penalized", islands=3, stagnation=4, adaptive_sigma=True, seed_mode="mixed",
+                    compact_frac=0.7, ripup=40)
+        base.update(over)
+        return cls(**base)
+
 
 @dataclass
 class Ind:
@@ -690,7 +698,7 @@ def efficiency(ev: Eval, floor: float) -> float:
 
 
 def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None,
-        ref: tuple[float, float] | None = None, callback=None) -> tuple[Problem, History]:
+        ref: tuple[float, float] | None = None, callback=None, should_stop=None, progress=None) -> tuple[Problem, History]:
     P = Problem(board)
     rng = np.random.default_rng(cfg.seed)
     ref = ref or reference_point(board)
@@ -698,14 +706,14 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
         import multiprocessing as mp
         P.pool = mp.get_context("fork").Pool(cfg.eval_workers, _init_worker, (board,))
     try:
-        return _run(P, board, cfg, initial, ref, callback, rng)
+        return _run(P, board, cfg, initial, ref, callback, rng, should_stop, progress)
     finally:
         if P.pool is not None:
             P.pool.close()
             P.pool = None
 
 
-def _run(P, board, cfg, initial, ref, callback, rng):
+def _run(P, board, cfg, initial, ref, callback, rng, should_stop=None, progress=None):
     H = History()
     isz = max(cfg.pop // cfg.islands, 4)
     islands: list[list[Ind]] = []
@@ -758,10 +766,16 @@ def _run(P, board, cfg, initial, ref, callback, rng):
         if time.time() - t_start > cfg.max_seconds:
             H.stopped = "tempo"
             break
+        if should_stop is not None and should_stop():
+            H.stopped = "usuario"
+            break
         gen += 1
         for isl in range(cfg.islands):
             if time.time() - t_start > cfg.max_seconds:
                 H.stopped = "tempo"
+                break
+            if should_stop is not None and should_stop():
+                H.stopped = "usuario"
                 break
             pop = islands[isl]
             cfgi = replace(cfg, p_attract=patt[isl])
@@ -870,6 +884,8 @@ def _run(P, board, cfg, initial, ref, callback, rng):
             H.snapshots.append((gen, b[0], b[3]))
         if callback:
             callback(row)
+        if progress:
+            progress(row, P, H)
     return P, H
 
 

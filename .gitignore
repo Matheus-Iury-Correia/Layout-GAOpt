@@ -12,3 +12,6 @@ dist/
 
 # resultados de experimentos: ignorar execuções, manter golden
 # experiments/ é versionado (resultados, relatórios, registro e cache de execuções, < 2 MB): evita refazer e perder experimentos
+
+# execuções da interface (resultados, uploads)
+runs/

@@ -1,1 +1,0 @@
-"""Interface local (PySide6)."""

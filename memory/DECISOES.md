@@ -82,3 +82,8 @@ sem fato novo (coluna "Só reabrir se").
 | P-06 | Menor pilha de camadas por solução / compactação de camadas / camadas como objetivo |
 | P-07 | ~~Pré-triagem por roteabilidade~~ — **implementada e inconclusiva** (E-14) |
 | P-08 | ~~Sementes analíticas~~ — **implementadas e inconclusivas** (E-15); posicionamento nas duas faces segue pendente |
+
+
+## Interface
+- **U-01** (2026-12-18) Interface web local em vez de PySide6: backend Python stdlib (`app/`) + front-end JS sem build (`web/`), MVC com o motor como modelo. Motivo: front-end é projeto à parte, painéis flexíveis/multi-gráfico, zero dependência nova (R-03: offline). `gui/` (PySide6) fica descartado.
+- **U-02** Cada execução em processo separado, 1 por vez; parada forçada ≤ 3600 s validada no servidor e vigiada fora do processo (watchdog); parada do usuário suave + terminate.
