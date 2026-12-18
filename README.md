@@ -19,7 +19,7 @@ tasks/                    contratos T-xxx.yaml (+ _TEMPLATE.yaml)
 tools/verify.py           verificação (lint, escopo, aceitação, suíte) com saída resumida
 tools/breaker.py          circuit breaker (tentativas, erro repetido, tempo, tokens)
 engine/                   motor (model, geometry, synth, metrics, io; router e ga virão)
-gui/                      interface PySide6 local
+app/ + web/                 interface web local (docs/INTERFACE.md)
 tests/                    testes (inclui validação dos contratos e das ferramentas)
 experiments/              logs e resumos dos experimentos de convergência
 .githooks/pre-push        roda o verify antes de push
