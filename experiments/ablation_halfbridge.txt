@@ -1,0 +1,7 @@
+variante          HV med    área*  diver. factível% 1ª fact.  resg ok/tent  DRC    p(HV)
+A_base_deb         0.465    259.7    2.50       100       48           0/0    0         
+B_penalizado       0.471    256.8    3.06        92       48           0/0    0    1.000
+C_pen+resgate      0.461    254.5    2.58        92       50       144/144    0    1.000
+D_pen+ilhas        0.481    249.4    3.07       100       48           0/0    0    0.111
+E_tudo             0.466    255.2    3.71        96       56       273/273    0    1.000
+área* = mediana da melhor área factível (mm²); piso = 150.5 mm²

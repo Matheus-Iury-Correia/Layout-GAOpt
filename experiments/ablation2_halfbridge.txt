@@ -1,0 +1,6 @@
+variante          HV med    área*  diver. factível% 1ª fact.  resg ok/tent  DRC    p(HV)
+D_pen+ilhas        0.480    252.7    3.16        96       48           0/0    0    1.000
+F_D+sementes       0.503    244.0    3.26        98       48           0/0    0    1.000
+G_D+nichos         0.454    258.2    3.52        92       48           0/0    0    1.000
+H_D+sementes+nichos   0.495    248.6    3.02        92       48           0/0    0    1.000
+área* = mediana da melhor área factível (mm²); piso = 150.5 mm²
