@@ -94,3 +94,5 @@ sem fato novo (coluna "Só reabrir se").
 
 - **U-04** Tutorial na interface (modal de 6 passos, "Exemplo rápido", "? Guia"), exportação JSON/.kicad_pcb, layout inicial simples; README reescrito para colegas, material de desenvolvimento em `docs/DESENVOLVIMENTO.md`.
 - **U-05** Multiprocessamento portátil (`engine/parallel.py`): fork se existir, senão spawn; `PCBC_MP` força.
+
+- **R-10** Via sobre/junto de pad proibida por padrão (`Rules.via_in_pad=False`, `via_pad_gap` 0,1 mm placeholder): roteador bloqueia células (máscara `_vip_mask`, qualquer rede), DRC acusa `via_in_pad`. Antes: 86 % / 62 % das vias (halfbridge/inverter) tocavam pads da própria rede sem aviso. Opção na aba Regras para fabricante com via preenchida e tampada. `RESULT_COMPAT` = 6 (resultados antigos invalidados).

@@ -43,6 +43,7 @@ export default {
         const g = h('details', { open: true }, h('summary', { text: 'Valores globais (mm)' }));
         setup.globals_meta.forEach((m) => g.append(h('label', { class: 'field', title: m.help }, m.label, num(R.globals, m.key, 0.05))));
         g.append(h('label', { class: 'field', title: 'Custo de uma via em células de grade' }, 'Custo da via (células)', h('input', { type: 'number', min: 1, step: 1, value: R.via_cost, disabled: ro, onchange: (e) => { R.via_cost = Number(e.target.value); refresh(); } })));
+        g.append(h('label', { class: 'field', title: 'Desmarcado: nenhuma via sobre ou junto de pad (a via pode destruir a máscara e o pad deixa de soldar). Marque só se o fabricante preencher e tampar as vias.' }, 'Permitir via em pad (via preenchida/tampada)', h('input', { type: 'checkbox', checked: !!R.via_in_pad, disabled: ro, onchange: (e) => { R.via_in_pad = e.target.checked; refresh(); } })));
         frag.append(g);
         // IPC
         const ipc = h('select', { disabled: ro, onchange: (e) => { R.ipc_category = e.target.value; refresh(); } }, h('option', { value: '' }, 'desligado'), ...Object.entries(setup.ipc_categories).map(([k, t]) => h('option', { value: k, selected: R.ipc_category === k }, `${k} · ${t}`)));

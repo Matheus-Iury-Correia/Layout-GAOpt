@@ -13,6 +13,7 @@ MM = 1_000_000
 GLOBALS = [  # (campo, rótulo, ajuda)
     ("edge_clearance", "Cobre → borda da placa", "Folga mínima do cobre ao contorno."),
     ("hole_gap", "Furo → furo", "Distância mínima entre bordas de furos (vias)."),
+    ("via_pad_gap", "Via → pad (DFM)", "Folga mínima entre a borda da via e qualquer pad (placeholder). Vale quando via em pad está proibida."),
     ("annular_min", "Anel mínimo da via", "(Ø via − Ø furo)/2 mínimo."),
     ("courtyard_margin", "Margem do courtyard", "Margem em volta dos pads usada como courtyard."),
     ("component_gap", "Folga entre courtyards", "Mínimo entre componentes (cresce sozinho se a folga entre classes exigir)."),
@@ -34,6 +35,7 @@ def rules_to_json(R: Rules) -> dict:
         "globals": {k: _mm(getattr(R, k)) for k, *_ in GLOBALS},
         "via_cost": R.via_cost,
         "ipc_category": R.ipc_category,
+        "via_in_pad": R.via_in_pad,
         "default_class": R.default_class,
         "locked": {"grid": _mm(R.grid), "layers": list(R.layers), "ground_plane": R.ground_plane},
     }
@@ -58,7 +60,7 @@ def apply_scenario(board: Board, sc: dict | None) -> Board:
         names = {n for n, _ in classes}
         kw = {k: round(v * MM) for k, v in (rj.get("globals") or {}).items() if k in {g[0] for g in GLOBALS}}
         pairs = tuple((p["a"], p["b"], round(p["clearance"] * MM)) for p in rj.get("pairs", []) if p["a"] in names and p["b"] in names)
-        R = dataclasses.replace(R, classes=classes, pair_clearance=pairs, ipc_category=rj.get("ipc_category", "") or "",
+        R = dataclasses.replace(R, classes=classes, pair_clearance=pairs, ipc_category=rj.get("ipc_category", "") or "", via_in_pad=bool(rj.get("via_in_pad", R.via_in_pad)),
                                 via_cost=int(rj.get("via_cost", R.via_cost)), **kw)
         if R.default_class not in names:
             R = dataclasses.replace(R, default_class=classes[0][0])

@@ -149,6 +149,7 @@ class _Session:
         self.soft_attempts = 0
         self._via_ok = None
         self._drill = 0
+        self._vip: dict[int, np.ndarray] = {}
         self.via_cost = rules.via_cost
         self.prefdir: tuple = ()          # por camada de grade: 'H', 'V' ou '' (sem preferência)
         self.wrong = 0                    # custo extra do passo na direção não preferida
@@ -190,6 +191,26 @@ class _Session:
                 masks[li][j0:j1, i0:i1] = True
         self.mc[key] = (ver, masks)
         return masks
+
+    def _vip_mask(self, vradius: int) -> np.ndarray:
+        """Células onde uma via (raio vradius) ficaria sobre ou a menos de via_pad_gap de QUALQUER pad (DFM M-01/M-04)."""
+        m = self._vip.get(vradius)
+        if m is None:
+            g, ox, oy, nx, ny = self.g, self.ox, self.oy, self.nx, self.ny
+            m = np.zeros((ny, nx), dtype=bool)
+            if not self.rules.via_in_pad:
+                r = vradius + self.rules.via_pad_gap
+                for items in self.fixed.values():
+                    for it in items:
+                        if it.net == "~keepout":
+                            continue
+                        e = it.rect
+                        i0, i1 = _idx_range(e.x0 - r, e.x1 + r, ox, g, nx)
+                        j0, j1 = _idx_range(e.y0 - r, e.y1 + r, oy, g, ny)
+                        if i0 < i1 and j0 < j1:
+                            m[j0:j1, i0:i1] = True
+            self._vip[vradius] = m
+        return m
 
     def _blocked(self, net: str, cls: str, radius: int, with_copper: bool) -> list[np.ndarray]:
         e = self._edge(radius)
@@ -487,7 +508,7 @@ class _Session:
         pl_pins = self.pins[name]
         blk = self._blocked(name, cls, radius, not soft)
         vblk = self._blocked(name, cls, vradius, not soft)
-        via_ok = ~np.logical_or.reduce(vblk)
+        via_ok = ~np.logical_or.reduce(vblk) & ~self._vip_mask(vradius)
         self._via_ok, self._drill = via_ok, cr.via_drill
         ripped: list[str] = []
 

@@ -162,6 +162,16 @@ def check(board: Board, layout: Layout, outline: Rect | None = None) -> list[Vio
         if (v.dia - v.drill) // 2 < R.annular_min:
             vio.append(Violation("annular_ring", f"V{k}"))
     vs = layout.vias
+    if not R.via_in_pad and vs:      # DFM M-01/M-04: via sobre ou junto de pad (qualquer rede) estraga a máscara/solda
+        pads = {it[5]: it[3] for it in copper_items(board, layout) if it[4] == "pad"}
+        for k, v in enumerate(vs):
+            h = v.dia // 2
+            for pid, r in pads.items():
+                gx = max(r.x0 - (v.at[0] + h), (v.at[0] - h) - r.x1, 0)
+                gy = max(r.y0 - (v.at[1] + h), (v.at[1] - h) - r.y1, 0)
+                if max(gx, gy) < R.via_pad_gap - 0.5:
+                    vio.append(Violation("via_in_pad", f"V{k} {v.net} x {pid} {max(gx, gy)/1e6:.3f} mm < {R.via_pad_gap/1e6:.3f}"))
+                    break
     for a in range(len(vs)):
         for b in range(a + 1, len(vs)):
             d = ((vs[a].at[0] - vs[b].at[0]) ** 2 + (vs[a].at[1] - vs[b].at[1]) ** 2) ** 0.5

@@ -40,6 +40,8 @@ class Rules:
     layers: tuple[int, ...] = (0, 2, 3)   # camadas de cobre roteáveis (físicas: 0 TOP, 2 INNER2, 3 BOTTOM)
     ground_plane: bool = True             # L1 = plano de GND (False: GND roteado como rede comum)
     width_override_power: int | None = None
+    via_in_pad: bool = False            # False = via proibida sobre/junto de pad (DFM M-01); True = permitida (via preenchida e tampada)
+    via_pad_gap: int = 100_000          # borda da via -> borda do pad (placeholder; M-04)
     ipc_category: str = ""             # "" = desligado; "B1"…"A8": folga mínima da IPC-2221 pela diferença de tensão entre classes
 
     def rule(self, cls: str) -> ClassRule:
