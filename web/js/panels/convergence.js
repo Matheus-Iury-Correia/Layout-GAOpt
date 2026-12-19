@@ -17,7 +17,7 @@ export default {
   label: 'Convergência', defaults: { w: 6, h: 11, x: 'evals', y: 'hv', logY: false, hist: [] }, minW: 3,
   create(host, ctx, cfg) {
     cfg.hist ||= []; const root = h('div', { class: 'stack' }); const opts = h('div', { class: 'panel-opts' }); const fill = h('div', { class: 'fill' }); root.append(opts, fill); host.append(root);
-    const chart = new Chart(fill, {});
+    const chart = new Chart(fill, { empty: 'Inicie uma execução para ver a convergência aqui.' });
     const sel = (key, map) => h('select', { 'aria-label': key, onchange: (e) => { cfg[key] = e.target.value; ctx.save(); draw(); } }, Object.entries(map).map(([k, v]) => h('option', { value: k, selected: cfg[key] === k }, v)));
     const hist = h('select', { 'aria-label': 'Histórico', onchange: (e) => { cfg.hist = e.target.value ? [e.target.value] : []; ctx.save(); draw(); } }, h('option', { value: '' }, 'sem histórico'));
     loadHistory().then((hs) => { const keys = [...new Set(hs.map((x) => `${x.board} · ${x.variant}`))].sort(); keys.forEach((k) => hist.append(h('option', { value: k, selected: cfg.hist[0] === k }, k))); draw(); });

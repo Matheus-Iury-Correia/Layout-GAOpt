@@ -4,8 +4,8 @@ import { svg, h, niceTicks, fmt, raf } from './util.js';
 
 export class Chart {
   /** @param {HTMLElement} host */
-  constructor(host, { xLabel = '', yLabel = '', onPick = null } = {}) {
-    this.host = host; this.opt = { xLabel, yLabel }; this.onPick = onPick;
+  constructor(host, { xLabel = '', yLabel = '', onPick = null, empty = 'sem dados' } = {}) {
+    this.empty = empty; this.host = host; this.opt = { xLabel, yLabel }; this.onPick = onPick;
     this.series = []; this.off = new Set(); this.view = null; this.logY = false; this.logX = false;
     this.m = { l: 54, r: 14, t: 12, b: 36 };
     this.wrap = h('div', { class: 'stack' }); this.legend = h('div', { class: 'legend' });
@@ -46,7 +46,7 @@ export class Chart {
     const W = this.fill.clientWidth, H = this.fill.clientHeight, m = this.m; if (W < 40 || H < 40) return;
     const sv = this.svg; sv.setAttribute('viewBox', `0 0 ${W} ${H}`); sv.replaceChildren();
     const b = this.view || this._bounds();
-    if (!b) { sv.append(svg('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle' }, 'sem dados')); return; }
+    if (!b) { sv.append(svg('text', { x: W / 2, y: H / 2, 'text-anchor': 'middle' }, this.empty)); return; }
     this.b = b; const iw = W - m.l - m.r, ih = H - m.t - m.b;
     const tx = (v) => (this.logX ? Math.log(v / b.x0) / Math.log(b.x1 / b.x0) : (v - b.x0) / (b.x1 - b.x0));
     const ty = (v) => (this.logY ? Math.log(v / b.y0) / Math.log(b.y1 / b.y0) : (v - b.y0) / (b.y1 - b.y0));

@@ -11,11 +11,15 @@ dependencies = ["numpy"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
-gui = ["PySide6"]
-ga = ["pymoo", "numba", "scipy"]
 
 [tool.setuptools.packages.find]
-include = ["engine*", "gui*"]
+include = ["engine*", "app*"]
+
+[tool.setuptools.package-data]
+app = []
+
+[project.scripts]
+pcb-compactor = "app.__main__:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

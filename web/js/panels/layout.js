@@ -1,4 +1,4 @@
-import { h, svg, fmt, raf } from '../util.js';
+import { h, svg, fmt, raf, toast } from '../util.js';
 import { state } from '../store.js';
 import { api } from '../api.js';
 
@@ -18,7 +18,17 @@ export default {
     const cb = (k, t) => h('label', {}, h('input', { type: 'checkbox', checked: !!cfg.show[k], onchange: (e) => { cfg.show[k] = e.target.checked; ctx.save(); draw(); } }), t);
     opts.append(h('label', {}, 'Execução', runSel), h('label', {}, 'Solução', solSel), h('label', {}, 'Rede', netSel),
       cb(0, 'TOP'), cb(2, 'INNER2'), cb(3, 'BOTTOM'), cb('vias', 'vias'), cb('pads', 'pads'), cb('court', 'courtyard'), cb('refs', 'refs'), cb('region', 'região'),
-      h('button', { class: 'btn sm', onclick: () => { vb = null; draw(); } }, 'Ajustar'));
+      h('button', { class: 'btn sm', onclick: () => { vb = null; draw(); } }, 'Ajustar'),
+      h('button', { class: 'btn sm', title: 'Baixa a solução exibida em JSON', onclick: () => exp('json') }, '⬇ JSON'),
+      h('button', { class: 'btn sm', title: 'Baixa .kicad_pcb (placas importadas do KiCad)', onclick: () => exp('kicad') }, '⬇ .kicad_pcb'));
+    async function exp(fmt) {
+      const id = rid(), r = state.runs.get(id);
+      if (!r || !r.solutions.length || cfg.sol === 'initial') { toast('Escolha uma solução otimizada (execução concluída) para exportar.'); return; }
+      const i = cfg.sol === 'best' ? 0 : +cfg.sol;
+      const res = await fetch(`/api/runs/${id}/solutions/${i}/export?format=${fmt}`);
+      if (!res.ok) { toast((await res.json().catch(() => ({}))).error || 'Falha ao exportar'); return; }
+      const a = h('a', { href: URL.createObjectURL(await res.blob()), download: `${r.s.label.replace(/\s+/g, '_')}_sol${i}.${fmt === 'json' ? 'json' : 'kicad_pcb'}` }); a.click(); URL.revokeObjectURL(a.href);
+    }
     const rid = () => cfg.runId || state.active;
     function fillRunOpts() { runSel.replaceChildren(h('option', { value: '' }, '(ativa)'), ...[...state.runs.values()].map((r) => h('option', { value: r.s.id, selected: cfg.runId === r.s.id }, r.s.label))); }
     function fillSolOpts() {
@@ -39,7 +49,7 @@ export default {
     }
     const netColor = (n) => { const i = (info?.nets || []).findIndex((x) => x.name === n); return i < 0 ? '#888' : NETPAL[i % NETPAL.length]; };
     function draw() {
-      sv.replaceChildren(); const W = fill.clientWidth, H = fill.clientHeight; if (!data || !info || W < 40) { sv.append(svg('text', { x: 20, y: 30 }, 'Selecione uma execução com dados.')); return; }
+      sv.replaceChildren(); const W = fill.clientWidth, H = fill.clientHeight; if (!data || !info || W < 40) { sv.append(svg('text', { x: 20, y: 30 }, 'Inicie uma execução (painel “Cenário e setup” → ▶ Iniciar): a placa e o melhor layout aparecem aqui.')); return; }
       const [rx0, ry0, rx1, ry1] = info.region; const pad = 4;
       if (!vb) {
         let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;

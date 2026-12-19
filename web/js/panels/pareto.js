@@ -8,7 +8,7 @@ export default {
   create(host, ctx, cfg) {
     const root = h('div', { class: 'stack' }); const opts = h('div', { class: 'panel-opts' }); const fill = h('div', { class: 'fill' }); root.append(opts, fill); host.append(root);
     const pick = (n) => { if (n.s.runId && n.s.sols) { const i = n.s.sols[n.i]; if (i != null) { state.pickSolution = { run: n.s.runId, i }; state.bus.emit('pick'); } } };
-    const chart = new Chart(fill, { onPick: pick });
+    const chart = new Chart(fill, { onPick: pick, empty: 'As soluções factíveis aparecem aqui durante a execução.' });
     const sel = (key) => h('select', { 'aria-label': `Eixo ${key}`, onchange: (e) => { cfg[key] = +e.target.value; ctx.save(); draw(); } }, Object.entries(AX).map(([k, v]) => h('option', { value: k, selected: cfg[key] == k }, v)));
     opts.append(h('label', {}, 'X', sel('x')), h('label', {}, 'Y', sel('y')), h('button', { class: 'btn sm', onclick: () => chart.resetView() }, 'Ajustar zoom'), h('span', { class: 'muted' }, 'Clique num ponto para abrir no Layout.'));
     const draw = raf(() => {

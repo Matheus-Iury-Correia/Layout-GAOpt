@@ -91,3 +91,6 @@ sem fato novo (coluna "Só reabrir se").
 - **R-08** Folga entre componentes por par (`Problem.gapm`) em vez de escalar; footprints que violam a regra são `footprint_clearance` (reportado à parte).
 - **R-09** Regras por tensão: IPC-2221 como placeholder (`ipc_category`, `ClassRule.voltage`), a comparar com as regras reais do usuário.
 - **U-03** Aba de setup: todas as regras de projeto e parâmetros do GA visíveis e editáveis por cenário; cada execução guarda o cenário (somente leitura + 'usar como novo cenário').
+
+- **U-04** Tutorial na interface (modal de 6 passos, "Exemplo rápido", "? Guia"), exportação JSON/.kicad_pcb, layout inicial simples; README reescrito para colegas, material de desenvolvimento em `docs/DESENVOLVIMENTO.md`.
+- **U-05** Multiprocessamento portátil (`engine/parallel.py`): fork se existir, senão spawn; `PCBC_MP` força.

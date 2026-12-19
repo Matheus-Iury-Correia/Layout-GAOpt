@@ -1,51 +1,48 @@
 # pcb-compactor
 
-Ferramenta local (Python) para **reduzir a área de PCBs** reposicionando componentes SMD e refazendo o roteamento com um **algoritmo genético**. A IA é usada **só no desenvolvimento**, por agentes (Freebuff) coordenados por contratos, memória em arquivos e verificação automática.
+Ferramenta **local e offline** que reduz a área de PCBs: reposiciona componentes SMD (TOP, rotações 0/90/180/270, peças travadas ficam fixas) e refaz o roteamento (trilhas em 90° ou 45°) com um algoritmo genético multiobjetivo (NSGA-II). A netlist nunca muda.
 
-## Comece aqui
+## Rodar em 3 passos
 
-1. `docs/COMO_INICIAR_NO_FREEBUFF.md` — passo a passo (ambiente, git, sessões, ritual de cada tarefa).
-2. `AGENTS.md` — as regras que todo agente lê.
-3. `memory/adr/` — decisões (escopo, agentes, modelo canônico).
-4. `tasks/` — contratos da Fase 1 (T-001 a T-007).
-
-## Mapa do repositório
-
-```
-AGENTS.md                 regras para agentes
-memory/                   ADRs, atas, glossário, log de escalonamentos
-docs/                     roadmap, papéis/prompts, convergência, memória, checklist
-tasks/                    contratos T-xxx.yaml (+ _TEMPLATE.yaml)
-tools/verify.py           verificação (lint, escopo, aceitação, suíte) com saída resumida
-tools/breaker.py          circuit breaker (tentativas, erro repetido, tempo, tokens)
-engine/                   motor (model, geometry, synth, metrics, io; router e ga virão)
-app/ + web/                 interface web local (docs/INTERFACE.md)
-tests/                    testes (inclui validação dos contratos e das ferramentas)
-experiments/              logs e resumos dos experimentos de convergência
-.githooks/pre-push        roda o verify antes de push
-```
-
-## Comandos
+Requisitos: **Python 3.10+** e **numpy** (nada mais; sem internet em uso).
 
 ```bash
-pip install -e ".[dev]"
-python tools/verify.py                         # suíte completa
-python tools/verify.py --task T-001            # contrato + escopo + suíte
-python tools/breaker.py status T-001
+git clone https://github.com/Matheus-Iury-Correia/Layout-GAOpt.git
+cd Layout-GAOpt
+pip install numpy          # ou: pip install -e .
+python -m app              # abre o navegador em http://127.0.0.1:8765
 ```
 
-## Regras, Fenolite e GA (ADR-004)
+Opções: `--port 8800` (porta ocupada), `--no-browser` (não abrir o navegador).
+Funciona em Linux, macOS e Windows (no Windows o paralelismo usa `spawn`; se travar use `PCBC_MP=spawn`).
 
-```bash
-python -m pytest tests/test_engine.py                       # modelo, regras, roteador, DRC, Fenolite, GA
-python tools/ablation.py --board halfbridge --seeds 5       # compara variantes do GA (mesmo orçamento de roteamentos)
-python tools/analyze_ablation.py experiments/ablation_halfbridge.json
-```
+## Tutorial (também dentro da interface: botão **? Guia**)
 
-Regras: potência 1,0 mm, demais 0,3 mm, folga 0,2 mm, via 0,6/0,3, borda 0,5, folga entre componentes 0,2 mm; grade
-do roteador 0,25 mm fixa. Placas do Altium entram via Fenolite (processo externo) → `.kicad_pcb/.kicad_pro/.kicad_dru`
-(`engine/fenolite_io.py`). Detalhes em `memory/adr/ADR-004-regras-e-exploracao.md`.
+1. **▶ Exemplo rápido** — roda uma placa de demonstração em ~4 s para ver tudo funcionando.
+2. **Escolha a placa** no painel *Cenário*: uma de demonstração ou **carregue seu `.kicad_pcb`** (do Altium, via Fenolite).
+3. **Regras** (aba *Regras*): larguras (potência 1,0 mm; demais 0,3 mm), folgas, classes de tensão (IPC-2221 como *placeholder*), trilhas 45°. Tudo fica registrado no cenário.
+4. **Algoritmo** (aba *Algoritmo*): comece com o preset **Recomendado**; defina o tempo (máx. 1 h) e **Rodar**.
+5. **Acompanhe**: *Convergência* (hipervolume sobe), *Pareto* (compromisso HV × área; clique num ponto), *Layout* (visualização).
+6. **Exporte** com **⬇ .kicad_pcb** ou **⬇ JSON** e rode o **DRC oficial** da sua ferramenta antes de usar.
 
-## Status
+Os painéis podem ser arrastados, redimensionados, maximizados e adicionados; o layout é salvo no navegador. Tema claro/escuro na barra superior.
 
-Fase 0 (esqueleto) pronta. Branch `feature/regras-e-exploracao`: motor (modelo, regras, roteador, DRC, GA, importador) reconstruído de forma compacta em `engine/*.py`. Contratos originais: Fase 1 (`tasks/T-001`…`T-007`). Veja `docs/ROADMAP.md`.
+## Limites que você deve conhecer
+
+- Só componentes SMD na camada TOP; número de camadas é fixo por execução (variação à parte: `tools/camadas.py`).
+- Grade do roteador fixa em 0,25 mm; DRC é autovalidado — **confirme no CAD**.
+- Folgas por tensão usam IPC-2221 como substituto; não é verificação de creepage/IEC 60664.
+- Parada automática em no máximo 1 h por execução.
+
+## Problemas comuns
+
+| Sintoma | Solução |
+|---|---|
+| "A porta N está ocupada" | `python -m app --port 8766` |
+| Navegador não abre | abra http://127.0.0.1:8765 manualmente ou use `--no-browser` |
+| Exportar .kicad_pcb recusado | só vale para placas importadas de `.kicad_pcb`, não as de demonstração |
+| Solução com aviso "⚠ footprint" | pads de redes diferentes no mesmo componente violam a regra escolhida (defeito do footprint, não do layout) |
+
+## Mais informação
+
+`docs/TUTORIAL_RAPIDO.md` · `docs/INTERFACE.md` (painéis e API) · `docs/ROTEAMENTO_45.md` · `docs/DESENVOLVIMENTO.md` (agentes, verificação, experimentos) · `memory/DECISOES.md` (decisões) · testes: `python -m pytest tests -q`.

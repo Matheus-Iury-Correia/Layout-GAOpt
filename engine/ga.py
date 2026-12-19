@@ -732,8 +732,8 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
     rng = np.random.default_rng(cfg.seed)
     ref = ref or reference_point(board)
     if cfg.eval_workers > 1:
-        import multiprocessing as mp
-        P.pool = mp.get_context("fork").Pool(cfg.eval_workers, _init_worker, (board,))
+        from engine import parallel
+        P.pool = parallel.context().Pool(cfg.eval_workers, _init_worker, (board,))
     try:
         return _run(P, board, cfg, initial, ref, callback, rng, should_stop, progress)
     finally:

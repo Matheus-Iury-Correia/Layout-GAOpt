@@ -14,6 +14,7 @@ import uuid
 from dataclasses import asdict
 
 from app import boards as B
+from engine import parallel
 from app import scenario as SC
 from app.schema import build_config
 from app.serializers import board_info, clean, layout_json
@@ -76,7 +77,7 @@ class Run:
         self.initial: dict | None = None
         self.error = ""
         self.proc: mp.Process | None = None
-        self.stop_evt = mp.get_context("fork").Event()
+        self.stop_evt = parallel.context().Event()
         self.cond = threading.Condition()
 
     def summary(self) -> dict:
@@ -165,7 +166,7 @@ class RunManager:
                 self._start(nxt)
 
     def _start(self, r: Run):
-        ctx = mp.get_context("fork")
+        ctx = parallel.context()
         q = ctx.Queue()
         r.proc = ctx.Process(target=_worker, args=(q, r.stop_evt, r.board_id, r.cfg, True, r.scenario), daemon=False)
         r.started = time.time()

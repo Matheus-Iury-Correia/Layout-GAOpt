@@ -130,3 +130,42 @@ def test_infeasible_scenario_warns_and_json_stays_valid(srv):
             break
         time.sleep(1)
     assert s["status"] == "done"
+
+
+def test_kicad_upload_run_and_export(srv, tmp_path):
+    """Fluxo do colega: importa .kicad_pcb, otimiza e baixa a solução em JSON e em .kicad_pcb (que reabre no importador)."""
+    from pathlib import Path
+    from engine.fenolite_io import load_kicad_board
+    base, _ = srv
+    src = Path(__file__).parent / "data" / "fenolite_routed" / "routed.kicad_pcb"
+    req = U.Request(base + "/api/boards/upload?name=teste_export.kicad_pcb", src.read_bytes(), {"Content-Type": "application/octet-stream"})
+    up = json.load(U.urlopen(req))
+    r = post(base, "/api/runs", {"board": up["id"], "params": {"max_evals": 30, "pop": 8, "max_seconds": 90}})
+    for _ in range(120):
+        s = get(base, f"/api/runs/{r['id']}")
+        if s["status"] in ("done", "failed", "stopped", "timeout"):
+            break
+        time.sleep(1)
+    assert s["status"] == "done", s
+    assert get(base, f"/api/runs/{r['id']}/solutions")
+    j = json.load(U.urlopen(base + f"/api/runs/{r['id']}/solutions/0/export?format=json"))
+    assert j["solution"]["components"] and j["run"]["id"] == r["id"]
+    k = U.urlopen(base + f"/api/runs/{r['id']}/solutions/0/export?format=kicad").read().decode()
+    out = tmp_path / "saida.kicad_pcb"
+    out.write_text(k)
+    imp = load_kicad_board(out, margin_mm=5)
+    assert {c.ref for c in imp.board.components} == {c.ref for c in load_kicad_board(src, margin_mm=5).board.components}
+    (Path(__file__).parent.parent / "runs" / "uploads" / "teste_export.kicad_pcb").unlink(missing_ok=True)
+
+
+def test_export_kicad_refused_for_synthetic(srv):
+    base, _ = srv
+    r = post(base, "/api/runs", {"board": "halfbridge", "params": {"max_evals": 20, "pop": 8, "max_seconds": 30}})
+    for _ in range(60):
+        s = get(base, f"/api/runs/{r['id']}")
+        if s["status"] in ("done", "failed"):
+            break
+        time.sleep(1)
+    with pytest.raises(urllib.error.HTTPError) as e:
+        U.urlopen(base + f"/api/runs/{r['id']}/solutions/0/export?format=kicad")
+    assert e.value.code == 400
