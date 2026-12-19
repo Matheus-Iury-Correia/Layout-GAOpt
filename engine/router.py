@@ -16,6 +16,7 @@ Melhorias de roteamento (opcionais, desligadas por padrão para manter a saída 
 from __future__ import annotations
 
 import heapq
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,6 +24,9 @@ import numpy as np
 from engine.model import (ROUTABLE, Board, Placement, Rect, all_placements, courtyard, pad_net_map,
                           pad_rect)
 
+
+_DIAG = math.sqrt(2.0)          # custo do passo diagonal (passo ortogonal = 1)
+_DIAG_X = _DIAG - 1.0
 
 
 @dataclass(frozen=True)
@@ -148,6 +152,7 @@ class _Session:
         self.via_cost = rules.via_cost
         self.prefdir: tuple = ()          # por camada de grade: 'H', 'V' ou '' (sem preferência)
         self.wrong = 0                    # custo extra do passo na direção não preferida
+        self.diag = False                 # permite passos de 45° (grade e regras inalteradas)
 
     # ---------- máscaras ----------
     def _edge(self, radius: int) -> np.ndarray:
@@ -227,8 +232,17 @@ class _Session:
                     out.append((li, i, j))
         return out
 
-    def astar(self, sources, goal_cells, blk, via_ok, plane_goal, tx, ty, via_cost, cost=None, vextra=None):
+    def astar(self, sources, goal_cells, blk, via_ok, plane_goal, tx, ty, via_cost, cost=None, vextra=None, sblk=None):
         NL, nx, ny, ALL = self.NL, self.nx, self.ny, self.ALL
+        diag = self.diag
+        sb = sblk if sblk is not None else blk
+        if diag:
+            def hf(a, b):
+                dx, dy = abs(a - tx), abs(b - ty)
+                return max(dx, dy) + _DIAG_X * min(dx, dy)
+        else:
+            def hf(a, b):
+                return abs(a - tx) + abs(b - ty)
         gs = {s: 0 for s in sources}
         par: dict = {}
         h = [(0, n_, s) for n_, s in enumerate(sources)]
@@ -243,7 +257,7 @@ class _Session:
                 break
             if plane_goal and li == NL:
                 break
-            if f - (0 if plane_goal else (abs(i - tx) + abs(j - ty))) > gcur:
+            if f - (0 if plane_goal else hf(i, j)) > gcur:
                 continue
             exp += 1
             if exp > self.max_expand:
@@ -262,8 +276,20 @@ class _Session:
                     if ng < gs.get(t, 1 << 30):
                         gs[t] = ng
                         par[t] = s
-                        heapq.heappush(h, (ng + (0 if plane_goal else abs(a - tx) + abs(b - ty)), cnt, t))
+                        heapq.heappush(h, (ng + (0 if plane_goal else hf(a, b)), cnt, t))
                         cnt += 1
+            if diag:
+                # diagonal de 45° só se as duas células laterais também estão livres (sem cortar quina)
+                for di, dj in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+                    a, b = i + di, j + dj
+                    if (0 <= a < nx and 0 <= b < ny and not blk[li][b, a] and not sb[li][j, a] and not sb[li][b, i]):
+                        t = (li, a, b)
+                        ng = gcur + _DIAG + (int(cost[li][b, a]) if cost is not None else 0)
+                        if ng < gs.get(t, 1 << 30):
+                            gs[t] = ng
+                            par[t] = s
+                            heapq.heappush(h, (ng + (0 if plane_goal else hf(a, b)), cnt, t))
+                            cnt += 1
             if via_ok[j, i]:
                 vx = int(vextra[j, i]) if vextra is not None else 0
                 if plane_goal and li == 0:
@@ -281,7 +307,7 @@ class _Session:
                         if ng < gs.get(t, 1 << 30):
                             gs[t] = ng
                             par[t] = s
-                            heapq.heappush(h, (ng + (0 if plane_goal else abs(i - tx) + abs(j - ty)), cnt, t))
+                            heapq.heappush(h, (ng + (0 if plane_goal else hf(i, j)), cnt, t))
                             cnt += 1
         else:
             self.expansions += exp
@@ -293,6 +319,14 @@ class _Session:
             path.append(par[path[-1]])
         path.reverse()
         return path
+
+    def _side(self, blk, soft: bool):
+        """Máscara das células laterais de um passo diagonal: em modo suave, qualquer cobre alheio também as bloqueia
+        (a diagonal nunca passa raspando cobre de outra rede; só a célula de destino pode ser conflito suave)."""
+        if not (self.diag and soft):
+            return None
+        ac = getattr(self, "_anycop", None)
+        return [blk[li] | ac[li] for li in self.ALL] if ac is not None else None
 
     def _near_vias(self, ns: _NS, i: int, j: int) -> None:
         """Proíbe, para as próximas ligações da MESMA rede, vias cujo furo fique a menos de
@@ -326,11 +360,11 @@ class _Session:
                     return vs[b]
         return None
 
-    def search(self, sources, goal_cells, blk, via_ok, plane_goal, tx, ty, via_cost, cost=None, vextra=None):
+    def search(self, sources, goal_cells, blk, via_ok, plane_goal, tx, ty, via_cost, cost=None, vextra=None, sblk=None):
         """A* que repete a busca quando o caminho põe duas vias a menos de furo + hole_gap uma da outra."""
         va = via_ok
         for _ in range(5):
-            path = self.astar(sources, goal_cells, blk, va, plane_goal, tx, ty, via_cost, cost, vextra)
+            path = self.astar(sources, goal_cells, blk, va, plane_goal, tx, ty, via_cost, cost, vextra, sblk)
             if path is None:
                 return None
             bad = self._bad_via(path)
@@ -368,11 +402,25 @@ class _Session:
                 k2 += 1
             a, b = self.center(i0, j0), self.center(path[k2][1], path[k2][2])
             ns.tracks.append(Track(net, LAYERS[l0], a, b, width))
-            ns.length += abs(a[0] - b[0]) + abs(a[1] - b[1])
             hw = width // 2
-            cu.append(_Item(net, cls, (l0,), Rect(min(a[0], b[0]) - hw, min(a[1], b[1]) - hw,
-                                                  max(a[0], b[0]) + hw + (width % 2),
-                                                  max(a[1], b[1]) + hw + (width % 2))))
+            if di and dj:
+                # diagonal: o obstáculo é uma cadeia de quadrados (centros e pontos médios) que COBRE a faixa
+                # inclinada: meia-aresta = g/4 (espaçamento) + hw/sqrt(2) (meia-largura projetada), arredondada p/ cima
+                ns.length += int(round(math.hypot(a[0] - b[0], a[1] - b[1])))
+                hq = int(self.g / 4 + hw * 0.7071068) + 2
+                cs = [self.center(path[q][1], path[q][2]) for q in range(k, k2 + 1)]
+                pts = []
+                for q, c in enumerate(cs):
+                    pts.append(c)
+                    if q + 1 < len(cs):
+                        pts.append(((c[0] + cs[q + 1][0]) // 2, (c[1] + cs[q + 1][1]) // 2))
+                for cx, cy in pts:
+                    cu.append(_Item(net, cls, (l0,), Rect(cx - hq, cy - hq, cx + hq, cy + hq)))
+            else:
+                ns.length += abs(a[0] - b[0]) + abs(a[1] - b[1])
+                cu.append(_Item(net, cls, (l0,), Rect(min(a[0], b[0]) - hw, min(a[1], b[1]) - hw,
+                                                      max(a[0], b[0]) + hw + (width % 2),
+                                                      max(a[1], b[1]) + hw + (width % 2))))
             k = k2
         self.ver[net] = self.ver.get(net, 0) + 1
         ns.items = cu
@@ -417,6 +465,7 @@ class _Session:
             vcnt += vany
         cost = [pres * (cnt[li] > 0).astype(np.int32) + self.hist[li] for li in self.ALL]
         vextra = pres * (vcnt > 0).astype(np.int32)
+        self._anycop = [c > 0 for c in cnt]
         return per, vper, cost, vextra
 
     def route_net(self, name: str, soft: bool = False, pres: int = 0) -> tuple[bool, list[str]]:
@@ -477,7 +526,7 @@ class _Session:
             for r, lay in pl_pins:
                 per, vper, cost, vextra = ctx()
                 src = self.terminals(r, lay, blk)
-                path = self.search(src, set(), blk, via_ok, True, 0, 0, self.via_cost, cost, vextra) if src else None
+                path = self.search(src, set(), blk, via_ok, True, 0, 0, self.via_cost, cost, vextra, self._side(blk, soft)) if src else None
                 if path is None:
                     ns.open += 1
                     ns.unrouted += 4 * g
@@ -507,7 +556,7 @@ class _Session:
             if goal:
                 per, vper, cost, vextra = ctx()
                 gi = ((cent[k][0] - self.ox) // g, (cent[k][1] - self.oy) // g)
-                path = self.search(list(tree), goal, blk, via_ok, False, gi[0], gi[1], self.via_cost, cost, vextra)
+                path = self.search(list(tree), goal, blk, via_ok, False, gi[0], gi[1], self.via_cost, cost, vextra, self._side(blk, soft))
             if path is None:
                 ns.open += 1
                 t = min(in_tree, key=lambda q: abs(cent[k][0] - cent[q][0]) + abs(cent[k][1] - cent[q][1]))
@@ -610,11 +659,11 @@ class _Session:
 def route(board: Board, pl: dict[str, Placement], order: list[str] | None = None, *,
           max_expand: int = 40_000, retries: int = 0, window: Rect | None = None,
           ripup: int = 0, polish: int = 0, polish_via: float = 1.0,
-          prefdir: tuple = (), wrong: int = 0) -> RouteResult:
+          prefdir: tuple = (), wrong: int = 0, diag: bool = False) -> RouteResult:
     best: RouteResult | None = None
     order = list(order) if order else [n.name for n in board.nets]
     for attempt in range(retries + 1):
-        res = _route_once(board, pl, order, max_expand, window, ripup, polish, polish_via, prefdir, wrong)
+        res = _route_once(board, pl, order, max_expand, window, ripup, polish, polish_via, prefdir, wrong, diag)
         if best is None or res.open_pins < best.open_pins:
             best = res
         if res.complete or attempt == retries:
@@ -626,9 +675,10 @@ def route(board: Board, pl: dict[str, Placement], order: list[str] | None = None
 
 
 def _route_once(board: Board, pl: dict[str, Placement], order: list[str], max_expand: int,
-                window: Rect | None, ripup: int = 0, polish: int = 0, polish_via: float = 1.0, prefdir: tuple = (), wrong: int = 0) -> RouteResult:
+                window: Rect | None, ripup: int = 0, polish: int = 0, polish_via: float = 1.0, prefdir: tuple = (), wrong: int = 0, diag: bool = False) -> RouteResult:
     S = _Session(board, pl, max_expand, window)
     S.prefdir, S.wrong = tuple(prefdir), wrong
+    S.diag = bool(diag)
     for name in order:
         S.route_net(name)
     if ripup:

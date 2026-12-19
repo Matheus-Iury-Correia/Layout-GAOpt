@@ -47,3 +47,15 @@ def layout_json(board: Board, placements: dict[str, Placement], layout: Layout |
         out["vias"] = [{"net": v.net, "at": [round(v.at[0] / _NM, 3), round(v.at[1] / _NM, 3)],
                         "drill": round(v.drill / _NM, 3), "dia": round(v.dia / _NM, 3)} for v in layout.vias]
     return out
+
+
+def clean(o):
+    """Troca NaN/Inf por None (JSON válido para o navegador); recursivo."""
+    import math
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [clean(v) for v in o]
+    return o

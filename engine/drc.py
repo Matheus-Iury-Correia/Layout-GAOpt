@@ -1,5 +1,7 @@
 """DRC independente: confere o resultado com geometria exata (não usa a grade nem o código do roteador).
 
+"footprint_clearance": pads de redes diferentes do MESMO componente mais próximos que a regra exige. É propriedade do
+footprint (posição e roteamento não resolvem), então é reportada à parte e não conta como defeito do layout.
 Verifica: sobreposição e folga entre courtyards; folga cobre-cobre entre redes diferentes (pads, trilhas, vias,
 por camada, com folga por par de classes); largura mínima e largura da classe; anel e furo da via; furo-furo;
 cobre à borda do contorno; keepouts; e conectividade (cada rede forma um só grupo).
@@ -17,10 +19,65 @@ class Violation:
     detail: str
 
 
-def _seg_rect(t) -> Rect:
+def _seg_rect(t) -> Rect:   # caixa envolvente (para diagonais é só filtro; a checagem exata usa o polígono)
     hw = t.width // 2
     return Rect(min(t.a[0], t.b[0]) - hw, min(t.a[1], t.b[1]) - hw,
                 max(t.a[0], t.b[0]) + t.width - hw, max(t.a[1], t.b[1]) + t.width - hw)
+
+
+def _poly(t):
+    """Polígono (convexo) exato de uma trilha diagonal: retângulo girado, sem tampas. None se ortogonal."""
+    (ax, ay), (bx, by) = t.a, t.b
+    if ax == bx or ay == by:
+        return None
+    dx, dy = bx - ax, by - ay
+    L = (dx * dx + dy * dy) ** 0.5
+    nx, ny = -dy / L * t.width / 2, dx / L * t.width / 2
+    return [(ax + nx, ay + ny), (bx + nx, by + ny), (bx - nx, by - ny), (ax - nx, ay - ny)]
+
+
+def _rect_poly(r: Rect):
+    return [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)]
+
+
+def _pt_seg(p, a, b) -> float:
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / (dx * dx + dy * dy)))
+    return ((p[0] - ax - t * dx) ** 2 + (p[1] - ay - t * dy) ** 2) ** 0.5
+
+
+def _cross(o, a, b) -> float:
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def _seg_cross(a, b, c, d) -> bool:
+    """Segmentos [a,b] e [c,d] se cruzam ou se tocam."""
+    d1, d2, d3, d4 = _cross(c, d, a), _cross(c, d, b), _cross(a, b, c), _cross(a, b, d)
+    if ((d1 > 0 and d2 < 0) or (d1 < 0 and d2 > 0)) and ((d3 > 0 and d4 < 0) or (d3 < 0 and d4 > 0)):
+        return True
+    return ((d1 == 0 and _pt_seg(a, c, d) == 0) or (d2 == 0 and _pt_seg(b, c, d) == 0)
+            or (d3 == 0 and _pt_seg(c, a, b) == 0) or (d4 == 0 and _pt_seg(d, a, b) == 0))
+
+
+def _inside(p, poly) -> bool:
+    n = len(poly)
+    s = [_cross(poly[i], poly[(i + 1) % n], p) for i in range(n)]
+    return all(v >= 0 for v in s) or all(v <= 0 for v in s)
+
+
+def poly_dist(P, Q) -> float:
+    """Distância euclidiana exata entre dois polígonos convexos (0 se tocam ou se sobrepõem)."""
+    n, m = len(P), len(Q)
+    for i in range(n):
+        for j in range(m):
+            if _seg_cross(P[i], P[(i + 1) % n], Q[j], Q[(j + 1) % m]):
+                return 0.0
+    if _inside(P[0], Q) or _inside(Q[0], P):
+        return 0.0
+    d = min(_pt_seg(p, Q[j], Q[(j + 1) % m]) for p in P for j in range(m))
+    return min(d, min(_pt_seg(q, P[i], P[(i + 1) % n]) for q in Q for i in range(n)))
 
 
 def copper_items(board: Board, layout: Layout):
@@ -37,7 +94,7 @@ def copper_items(board: Board, layout: Layout):
             for ly in lays:
                 out.append((net, cls.get(net, board.rules.default_class), ly, pad_rect(pd, p), "pad", f"{c.ref}.{pd.name}"))
     for k, t in enumerate(layout.tracks):
-        out.append((t.net, cls.get(t.net, board.rules.default_class), t.layer, _seg_rect(t), "track", f"T{k}"))
+        out.append((t.net, cls.get(t.net, board.rules.default_class), t.layer, _seg_rect(t), "track", f"T{k}", _poly(t)))
     for k, v in enumerate(layout.vias):
         r = Rect(v.at[0] - v.dia // 2, v.at[1] - v.dia // 2, v.at[0] - v.dia // 2 + v.dia, v.at[1] - v.dia // 2 + v.dia)
         for ly in board.rules.layers:
@@ -79,9 +136,19 @@ def check(board: Board, layout: Layout, outline: Rect | None = None) -> list[Vio
                 if ia[0] == ib[0]:
                     continue
                 need = R.clearance(ia[1], ib[1])
-                if ia[3].gap(ib[3]) < need - 0.5:
-                    vio.append(Violation("clearance", f"L{ly} {ia[0]}:{ia[5]} x {ib[0]}:{ib[5]} "
-                                         f"{ia[3].gap(ib[3])/1e6:.3f} mm < {need/1e6:.3f}"))
+                g = ia[3].gap(ib[3])
+                if g >= need - 0.5 and not (len(ia) > 6 and ia[6] or len(ib) > 6 and ib[6]):
+                    continue
+                if g >= need + 1:                      # caixas distantes: nenhuma forma pode violar
+                    continue
+                pa = ia[6] if len(ia) > 6 and ia[6] else _rect_poly(ia[3])
+                pb = ib[6] if len(ib) > 6 and ib[6] else _rect_poly(ib[3])
+                if len(ia) > 6 and ia[6] or len(ib) > 6 and ib[6]:
+                    g = poly_dist(pa, pb)
+                if g < need - 0.5:
+                    same_fp = ia[4] == ib[4] == "pad" and ia[5].split(".")[0] == ib[5].split(".")[0]
+                    vio.append(Violation("footprint_clearance" if same_fp else "clearance", f"L{ly} {ia[0]}:{ia[5]} x {ib[0]}:{ib[5]} "
+                                         f"{g/1e6:.3f} mm < {need/1e6:.3f}"))
     # --- trilhas e vias
     cls_of = {n.name: n.cls for n in board.nets}
     plane_of = {n.name: R.is_plane(n) for n in board.nets}
@@ -125,7 +192,12 @@ def check(board: Board, layout: Layout, outline: Rect | None = None) -> list[Vio
         for a in range(len(mine)):
             for b in range(a + 1, len(mine)):
                 ia, ib = mine[a], mine[b]
-                if (ia[2] == ib[2] and ia[3].gap(ib[3]) == 0) or (ia[5] == ib[5] and ia[4] != 'track'):
+                if ia[2] == ib[2] and ia[3].gap(ib[3]) == 0 and (len(ia) > 6 and ia[6] or len(ib) > 6 and ib[6]):
+                    touch = poly_dist(ia[6] if len(ia) > 6 and ia[6] else _rect_poly(ia[3]),
+                                      ib[6] if len(ib) > 6 and ib[6] else _rect_poly(ib[3])) == 0
+                else:
+                    touch = ia[2] == ib[2] and ia[3].gap(ib[3]) == 0
+                if touch or (ia[5] == ib[5] and ia[4] != 'track'):
                     parent[find(a)] = find(b)
         pad_ids = [f"{r}.{p}" for r, p in pins]
         if plane:   # cada pino precisa estar ligado (por cobre) a uma via ao plano

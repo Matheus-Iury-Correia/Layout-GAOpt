@@ -14,8 +14,9 @@ import uuid
 from dataclasses import asdict
 
 from app import boards as B
+from app import scenario as SC
 from app.schema import build_config
-from app.serializers import board_info, layout_json
+from app.serializers import board_info, clean, layout_json
 
 MAX_FRONT = 80          # soluções da fronteira enviadas ao final
 GRACE_STOP = 20.0       # s entre parada suave e terminate
@@ -27,13 +28,14 @@ def _front_points(H) -> list[list]:
     return [[round(a[0], 3), round(a[1], 2), int(a[2])] for a in H.archive]   # mm², mm, vias
 
 
-def _worker(q, stop, board_id: str, cfg, use_initial: bool):
+def _worker(q, stop, board_id: str, cfg, use_initial: bool, scenario=None):
     """Roda no processo filho. Só envia tuplas simples pela fila."""
     try:
         from engine.drc import check  # noqa: F401
         from engine.ga import run
         from engine.model import Layout
         board, initial = B.load(board_id)
+        board = SC.apply_scenario(board, scenario)
         q.put(("info", board_info(board)))
         q.put(("initial", layout_json(board, initial)))
 
@@ -46,9 +48,10 @@ def _worker(q, stop, board_id: str, cfg, use_initial: bool):
         for a in sorted(H.archive, key=lambda a: (a[0], a[1]))[:MAX_FRONT]:
             ev = a[3].ev
             lay = Layout(ev.placements, list(ev.route.tracks), list(ev.route.vias))
-            viol = check(P.b, lay)
+            allv = check(P.b, lay)
+            viol = [v for v in allv if v.kind != "footprint_clearance"]
             d = layout_json(board, ev.placements, lay)
-            d.update(area=round(a[0], 3), length=round(a[1], 2), n_vias=int(a[2]), drc=len(viol))
+            d.update(area=round(a[0], 3), length=round(a[1], 2), n_vias=int(a[2]), drc=len(viol), fp_viol=len(allv) - len(viol))
             sols.append(d)
         status = {"": "done", "tempo": "timeout", "usuario": "stopped"}.get(H.stopped, "done")
         q.put(("final", dict(status=status, stopped=H.stopped, evals=P.evals, solutions=sols,
@@ -58,8 +61,9 @@ def _worker(q, stop, board_id: str, cfg, use_initial: bool):
 
 
 class Run:
-    def __init__(self, rid: str, board_id: str, cfg, label: str):
+    def __init__(self, rid: str, board_id: str, cfg, label: str, scenario=None):
         self.id, self.board_id, self.label = rid, board_id, label
+        self.scenario = scenario or {}
         self.cfg = cfg
         self.status = "queued"
         self.created = time.time()
@@ -82,7 +86,7 @@ class Run:
                     started=self.started, finished=self.finished, evals=last.get("evals", 0), t=last.get("t", 0),
                     hv=last.get("hv"), best_area=min((p[0] for p in feas), default=None), n_front=len(feas),
                     max_evals=self.cfg.max_evals, max_seconds=self.cfg.max_seconds, error=self.error,
-                    seed=self.cfg.seed)
+                    seed=self.cfg.seed, diag=bool(self.cfg.diag))
 
     def push(self, kind: str, data) -> None:
         with self.cond:
@@ -101,11 +105,14 @@ class RunManager:
         self._load_persisted()
 
     # ---------- API
-    def create(self, board_id: str, params: dict, label: str = "") -> Run:
-        B.load(board_id)  # valida a placa
+    def create(self, board_id: str, params: dict, label: str = "", scenario: dict | None = None) -> Run:
+        board, _ = B.load(board_id)  # valida a placa
+        errs = [w for w in SC.validate(SC.apply_scenario(board, scenario)) if w["level"] == "erro"]
+        if errs:
+            raise ValueError("regras inválidas: " + "; ".join(e["msg"] for e in errs))
         cfg = build_config(params)
         rid = uuid.uuid4().hex[:8]
-        r = Run(rid, board_id, cfg, label or f"{board_id} #{len(self.order) + 1}")
+        r = Run(rid, board_id, cfg, label or f"{board_id} #{len(self.order) + 1}", scenario)
         with self.lock:
             self.runs[rid] = r
             self.order.append(rid)
@@ -160,7 +167,7 @@ class RunManager:
     def _start(self, r: Run):
         ctx = mp.get_context("fork")
         q = ctx.Queue()
-        r.proc = ctx.Process(target=_worker, args=(q, r.stop_evt, r.board_id, r.cfg, True), daemon=False)
+        r.proc = ctx.Process(target=_worker, args=(q, r.stop_evt, r.board_id, r.cfg, True, r.scenario), daemon=False)
         r.started = time.time()
         r.status = "running"
         r.push("status", r.status)
@@ -222,10 +229,10 @@ class RunManager:
         if not self.persist_dir:
             return
         self.persist_dir.mkdir(parents=True, exist_ok=True)
-        d = dict(summary=r.summary(), cfg=asdict(r.cfg), rows=r.rows, front=r.front, solutions=r.solutions,
+        d = dict(summary=r.summary(), cfg=asdict(r.cfg), scenario=r.scenario, rows=r.rows, front=r.front, solutions=r.solutions,
                  info=r.info, initial=r.initial)
         tmp = self.persist_dir / f"{r.id}.json.tmp"
-        tmp.write_text(json.dumps(d))
+        tmp.write_text(json.dumps(clean(d), allow_nan=False))
         tmp.replace(self.persist_dir / f"{r.id}.json")
 
     def _load_persisted(self):
@@ -238,7 +245,7 @@ class RunManager:
                 s = d["summary"]
                 cfg = d["cfg"]
                 cfg["prefdir"] = tuple(cfg.get("prefdir") or ())
-                r = Run(s["id"], s["board"], GAConfig(**cfg), s["label"])
+                r = Run(s["id"], s["board"], GAConfig(**cfg), s["label"], d.get("scenario"))
                 r.status, r.created, r.started, r.finished = s["status"], s["created"], s["started"], s["finished"]
                 r.rows, r.front, r.solutions, r.info, r.initial = d["rows"], d["front"], d["solutions"], d["info"], d["initial"]
                 r.error = s.get("error", "")

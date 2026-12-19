@@ -79,3 +79,54 @@ def test_run_lifecycle_and_stop(srv):
             break
         time.sleep(1)
     assert d2["status"] == "stopped"
+
+
+def test_setup_preview_and_run_with_scenario(srv):
+    base, _ = srv
+    d = get(base, "/api/boards/halfbridge/setup")
+    assert d["matrix"]["classes"] == ["signal", "power"] and d["rules"]["locked"]["grid"] == 0.25
+    sc = {"rules": {**d["rules"], "ipc_category": "B4",
+                    "classes": [{**c, "voltage": 150.0 if c["name"] == "power" else 0.0} for c in d["rules"]["classes"]]}}
+    pv = post(base, "/api/setup/preview", {"board": "halfbridge", "scenario": sc})
+    cell = pv["matrix"]["cells"][0][1]
+    assert cell["mm"] == 0.8 and cell["src"] == "IPC-2221"
+    assert pv["netlist_hash"] == d["netlist_hash"]          # regras nunca mudam a netlist
+    r = post(base, "/api/runs", {"board": "halfbridge", "scenario": sc,
+                                 "params": {"max_evals": 40, "pop": 8, "max_seconds": 60, "diag": True}})
+    for _ in range(120):
+        s = get(base, f"/api/runs/{r['id']}")
+        if s["status"] in ("done", "failed", "stopped", "timeout"):
+            break
+        time.sleep(1)
+    assert s["status"] == "done", s
+    assert s["scenario"]["rules"]["ipc_category"] == "B4" and s["cfg"]["diag"] is True
+    sols = get(base, f"/api/runs/{r['id']}/solutions")
+    assert sols and all(x["drc"] == 0 for x in sols)
+
+
+def test_invalid_rules_rejected(srv):
+    base, _ = srv
+    d = get(base, "/api/boards/halfbridge/setup")
+    bad = {"rules": {**d["rules"], "classes": [{**d["rules"]["classes"][0], "via_drill": 0.55}, d["rules"]["classes"][1]]}}
+    with pytest.raises(urllib.error.HTTPError) as e:
+        post(base, "/api/runs", {"board": "halfbridge", "scenario": bad, "params": {"max_evals": 20}})
+    assert e.value.code == 400
+
+
+def test_infeasible_scenario_warns_and_json_stays_valid(srv):
+    """400 V + IPC-2221 deixa os footprints sintéticos fora da regra: o aviso aparece e nenhuma resposta traz NaN."""
+    base, _ = srv
+    d = get(base, "/api/boards/halfbridge/setup")
+    sc = {"rules": {**d["rules"], "ipc_category": "B4",
+                    "classes": [{**c, "voltage": 400.0 if c["name"] == "power" else 0.0} for c in d["rules"]["classes"]]}}
+    pv = post(base, "/api/setup/preview", {"board": "halfbridge", "scenario": sc})
+    assert any("footprint" in w["msg"] for w in pv["warnings"])
+    r = post(base, "/api/runs", {"board": "halfbridge", "scenario": sc, "params": {"max_evals": 30, "pop": 8, "max_seconds": 60}})
+    for _ in range(90):
+        raw = U.urlopen(base + f"/api/runs/{r['id']}").read().decode()
+        assert "NaN" not in raw
+        s = json.loads(raw)
+        if s["status"] in ("done", "failed", "stopped", "timeout"):
+            break
+        time.sleep(1)
+    assert s["status"] == "done"

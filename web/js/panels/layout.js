@@ -23,7 +23,7 @@ export default {
     function fillRunOpts() { runSel.replaceChildren(h('option', { value: '' }, '(ativa)'), ...[...state.runs.values()].map((r) => h('option', { value: r.s.id, selected: cfg.runId === r.s.id }, r.s.label))); }
     function fillSolOpts() {
       const r = state.runs.get(rid()); solSel.replaceChildren(h('option', { value: 'initial' }, 'Inicial (antes)'), h('option', { value: 'best' }, 'Melhor área'),
-        ...(r?.solutions || []).map((s, i) => h('option', { value: String(i) }, `#${i} · ${fmt(s.area)} mm² · ${fmt(s.length)} mm · ${s.n_vias} vias`)));
+        ...(r?.solutions || []).map((s, i) => h('option', { value: String(i) }, `#${i} · ${fmt(s.area)} mm² · ${fmt(s.length)} mm · ${s.n_vias} vias${s.fp_viol ? ` · ⚠ ${s.fp_viol} footprint` : ''}`)));
       solSel.value = cfg.sol;
     }
     async function load() {

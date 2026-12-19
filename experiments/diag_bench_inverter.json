@@ -1,0 +1,304 @@
+{
+ "board": "inverter",
+ "n": 11,
+ "ripup": 40,
+ "n_both_complete": 7,
+ "complete": [
+  8,
+  9
+ ],
+ "time_mean": [
+  1.137181818181818,
+  2.626818181818182
+ ],
+ "expansions_mean": [
+  348726.0909090909,
+  398591.63636363635
+ ],
+ "violations_total": [
+  0,
+  0
+ ],
+ "rows": [
+  {
+   "k": 0,
+   "orto": {
+    "t": 0.708,
+    "open": 0,
+    "complete": true,
+    "length": 972.75,
+    "vias": 81,
+    "exp": 238697,
+    "tracks": 218,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 1.326,
+    "open": 0,
+    "complete": true,
+    "length": 891.815046,
+    "vias": 94,
+    "exp": 209882,
+    "tracks": 646,
+    "diag_tracks": 309,
+    "violations": 0
+   }
+  },
+  {
+   "k": 1,
+   "orto": {
+    "t": 0.813,
+    "open": 0,
+    "complete": true,
+    "length": 1004.75,
+    "vias": 82,
+    "exp": 261443,
+    "tracks": 271,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 1.849,
+    "open": 0,
+    "complete": true,
+    "length": 862.83533,
+    "vias": 94,
+    "exp": 289344,
+    "tracks": 565,
+    "diag_tracks": 276,
+    "violations": 0
+   }
+  },
+  {
+   "k": 3,
+   "orto": {
+    "t": 1.68,
+    "open": 0,
+    "complete": true,
+    "length": 1578.25,
+    "vias": 69,
+    "exp": 486989,
+    "tracks": 199,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 3.312,
+    "open": 0,
+    "complete": true,
+    "length": 1401.628576,
+    "vias": 85,
+    "exp": 479926,
+    "tracks": 682,
+    "diag_tracks": 335,
+    "violations": 0
+   }
+  },
+  {
+   "k": 4,
+   "orto": {
+    "t": 0.992,
+    "open": 0,
+    "complete": true,
+    "length": 898.25,
+    "vias": 88,
+    "exp": 326633,
+    "tracks": 285,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 1.381,
+    "open": 0,
+    "complete": true,
+    "length": 779.95056,
+    "vias": 88,
+    "exp": 218812,
+    "tracks": 544,
+    "diag_tracks": 254,
+    "violations": 0
+   }
+  },
+  {
+   "k": 5,
+   "orto": {
+    "t": 0.759,
+    "open": 1,
+    "complete": false,
+    "length": 769.0,
+    "vias": 82,
+    "exp": 250144,
+    "tracks": 267,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 2.072,
+    "open": 0,
+    "complete": true,
+    "length": 952.29724,
+    "vias": 95,
+    "exp": 344503,
+    "tracks": 775,
+    "diag_tracks": 384,
+    "violations": 0
+   }
+  },
+  {
+   "k": 6,
+   "orto": {
+    "t": 0.647,
+    "open": 0,
+    "complete": true,
+    "length": 871.25,
+    "vias": 78,
+    "exp": 215318,
+    "tracks": 205,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 1.189,
+    "open": 0,
+    "complete": true,
+    "length": 843.234834,
+    "vias": 86,
+    "exp": 192556,
+    "tracks": 596,
+    "diag_tracks": 283,
+    "violations": 0
+   }
+  },
+  {
+   "k": 7,
+   "orto": {
+    "t": 0.682,
+    "open": 0,
+    "complete": true,
+    "length": 857.0,
+    "vias": 84,
+    "exp": 219840,
+    "tracks": 235,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 0.999,
+    "open": 0,
+    "complete": true,
+    "length": 816.721382,
+    "vias": 81,
+    "exp": 162115,
+    "tracks": 506,
+    "diag_tracks": 249,
+    "violations": 0
+   }
+  },
+  {
+   "k": 8,
+   "orto": {
+    "t": 1.226,
+    "open": 0,
+    "complete": true,
+    "length": 1531.0,
+    "vias": 71,
+    "exp": 393144,
+    "tracks": 209,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 2.61,
+    "open": 1,
+    "complete": false,
+    "length": 1312.336931,
+    "vias": 80,
+    "exp": 390438,
+    "tracks": 666,
+    "diag_tracks": 318,
+    "violations": 0
+   }
+  },
+  {
+   "k": 9,
+   "orto": {
+    "t": 2.295,
+    "open": 1,
+    "complete": false,
+    "length": 1568.75,
+    "vias": 73,
+    "exp": 662105,
+    "tracks": 214,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 4.732,
+    "open": 2,
+    "complete": false,
+    "length": 1346.322758,
+    "vias": 99,
+    "exp": 642992,
+    "tracks": 776,
+    "diag_tracks": 366,
+    "violations": 0
+   }
+  },
+  {
+   "k": 10,
+   "orto": {
+    "t": 2.02,
+    "open": 1,
+    "complete": false,
+    "length": 1442.0,
+    "vias": 76,
+    "exp": 556775,
+    "tracks": 194,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 2.596,
+    "open": 0,
+    "complete": true,
+    "length": 1425.699621,
+    "vias": 91,
+    "exp": 378990,
+    "tracks": 736,
+    "diag_tracks": 368,
+    "violations": 0
+   }
+  },
+  {
+   "k": 11,
+   "orto": {
+    "t": 0.687,
+    "open": 0,
+    "complete": true,
+    "length": 809.25,
+    "vias": 86,
+    "exp": 224899,
+    "tracks": 277,
+    "diag_tracks": 0,
+    "violations": 0
+   },
+   "diag": {
+    "t": 6.829,
+    "open": 0,
+    "complete": true,
+    "length": 868.915538,
+    "vias": 109,
+    "exp": 1074950,
+    "tracks": 726,
+    "diag_tracks": 338,
+    "violations": 0
+   }
+  }
+ ],
+ "length_ratio": 0.9323598839467805,
+ "vias_ratio": 1.1247158608372967,
+ "tracks_ratio": 2.580789771415695,
+ "diag_share": 0.4796328105799973,
+ "time_ratio": 2.309936845471261
+}

@@ -87,3 +87,7 @@ sem fato novo (coluna "Só reabrir se").
 ## Interface
 - **U-01** (2026-12-18) Interface web local em vez de PySide6: backend Python stdlib (`app/`) + front-end JS sem build (`web/`), MVC com o motor como modelo. Motivo: front-end é projeto à parte, painéis flexíveis/multi-gráfico, zero dependência nova (R-03: offline). `gui/` (PySide6) fica descartado.
 - **U-02** Cada execução em processo separado, 1 por vez; parada forçada ≤ 3600 s validada no servidor e vigiada fora do processo (watchdog); parada do usuário suave + terminate.
+- **R-07** (2026-12-18) Trilhas somente a 0/45/90° (sem arcos), opcional (`diag`), grade 0,25 mm inalterada. Medido: comprimento −7…−11 %, vias +12…+16 %, tempo ×1,8…2,3 (docs/ROTEAMENTO_45.md).
+- **R-08** Folga entre componentes por par (`Problem.gapm`) em vez de escalar; footprints que violam a regra são `footprint_clearance` (reportado à parte).
+- **R-09** Regras por tensão: IPC-2221 como placeholder (`ipc_category`, `ClassRule.voltage`), a comparar com as regras reais do usuário.
+- **U-03** Aba de setup: todas as regras de projeto e parâmetros do GA visíveis e editáveis por cenário; cada execução guarda o cenário (somente leitura + 'usar como novo cenário').

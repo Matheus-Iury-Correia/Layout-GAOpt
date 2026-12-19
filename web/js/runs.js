@@ -55,8 +55,8 @@ export function follow(r) {
   });
   es.onerror = () => { if (es.readyState === 2) r.es = null; };
 }
-export async function startRun(board, params, label) {
-  const s = await api.start(board, params, label);
+export async function startRun(board, params, label, scenario) {
+  const s = await api.start(board, params, label, scenario);
   const r = ensure(s); follow(r);
   state.active = s.id; state.bus.emit('runs'); state.bus.emit('active');
   return r;

@@ -97,12 +97,12 @@ def heuristic_order(board: Board, feats: dict[str, dict], kind: str) -> list[str
 
 
 def search_order(board: Board, pl: dict[str, Placement], start: list[str], budget: int, rng: np.random.Generator, *,
-                 max_expand: int = 40_000, ripup: int = 0, method: str = "guided") -> tuple[list[str], RouteResult, int]:
+                 max_expand: int = 40_000, ripup: int = 0, method: str = "guided", diag: bool = False) -> tuple[list[str], RouteResult, int]:
     """Busca de ordem com `budget` roteamentos. Devolve (melhor ordem, resultado, roteamentos usados).
     guided: move redes que falharam para a frente (posição sorteada antes da atual), com memória das
     redes difíceis (peso cresce a cada falha); aceita empate. random: melhor de `budget` permutações."""
     def run(o):
-        return route(board, pl, o, max_expand=max_expand, ripup=ripup)
+        return route(board, pl, o, max_expand=max_expand, ripup=ripup, diag=diag)
     best_o, best = list(start), run(start)
     used = 1
     if best.complete:

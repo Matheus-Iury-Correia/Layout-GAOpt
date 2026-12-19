@@ -16,7 +16,11 @@ from engine.router import Track, Via
 
 def _on_seg(p, t: Track) -> bool:
     (ax, ay), (bx, by) = t.a, t.b
-    return min(ax, bx) <= p[0] <= max(ax, bx) and min(ay, by) <= p[1] <= max(ay, by)
+    if not (min(ax, bx) <= p[0] <= max(ax, bx) and min(ay, by) <= p[1] <= max(ay, by)):
+        return False
+    if ax == bx or ay == by:
+        return True
+    return (bx - ax) * (p[1] - ay) == (by - ay) * (p[0] - ax)     # diagonal: precisa estar sobre o segmento
 
 
 def _merge(tracks: list[Track]) -> list[Track]:
@@ -101,12 +105,12 @@ def cleanup(board: Board, pl: dict[str, Placement], tracks: list, vias: list) ->
 
 
 def refine(board: Board, pl: dict[str, Placement], order: list[str], *, ripup: int = 40, via_mult: float = 3.0,
-           passes: int = 2, max_expand: int = 40_000):
+           passes: int = 2, max_expand: int = 40_000, diag: bool = False):
     """Refino final (R4) de uma solução do arquivo: reroteia com rip-up, polimento com custo de via maior
     (aceito só por dominância de Pareto em comprimento e vias) e limpeza geométrica. Não altera posições.
     Devolve (RouteResult, tracks, vias) ou None se o resultado ficar incompleto."""
     from engine.router import route
-    r = route(board, pl, order, max_expand=max_expand, ripup=ripup, polish=passes, polish_via=via_mult)
+    r = route(board, pl, order, max_expand=max_expand, ripup=ripup, polish=passes, polish_via=via_mult, diag=diag)
     if not r.complete:
         return None
     tr, vi = cleanup(board, pl, r.tracks, r.vias)

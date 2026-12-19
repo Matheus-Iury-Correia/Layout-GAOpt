@@ -10,9 +10,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from app import boards as B
+from app import scenario as SC
 from app.controller import FINAL, RunManager
 from app.schema import schema
-from app.serializers import board_info, layout_json
+from app.serializers import board_info, clean, layout_json
 
 WEB = B.ROOT / "web"
 HIST = B.ROOT / "experiments"
@@ -44,7 +45,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- util
     def _json(self, obj, code=200):
-        data = json.dumps(obj).encode()
+        data = json.dumps(clean(obj), allow_nan=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
@@ -93,8 +94,12 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             if u.path == "/api/runs":
                 d = json.loads(body or b"{}")
-                r = self.mgr.create(d.get("board", "halfbridge"), d.get("params", {}), d.get("label", ""))
+                r = self.mgr.create(d.get("board", "halfbridge"), d.get("params", {}), d.get("label", ""), d.get("scenario"))
                 return self._json(r.summary(), 201)
+            if u.path == "/api/setup/preview":
+                d = json.loads(body or b"{}")
+                board, _ = B.load(d.get("board", "halfbridge"))
+                return self._json(SC.describe(board, d.get("scenario")))
             m = re.fullmatch(r"/api/runs/(\w+)/stop", u.path)
             if m:
                 return self._json({"ok": self.mgr.stop(m[1])})
@@ -133,6 +138,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(schema())
         if p == "/api/history":
             return self._json(history_curves())
+        m = re.fullmatch(r"/api/boards/([^/]+)/setup", p)
+        if m:
+            from urllib.parse import unquote
+            board, _ = B.load(unquote(m[1]))
+            return self._json(SC.describe(board))
         m = re.fullmatch(r"/api/boards/([^/]+)/initial", p)
         if m:
             from urllib.parse import unquote
@@ -146,7 +156,8 @@ class Handler(BaseHTTPRequestHandler):
             if not r:
                 return self._err(404, "execução inexistente")
             d = r.summary()
-            d.update(rows=r.rows, front=r.front, info=r.info, n_solutions=len(r.solutions))
+            from dataclasses import asdict
+            d.update(rows=r.rows, front=r.front, info=r.info, n_solutions=len(r.solutions), scenario=r.scenario, cfg=asdict(r.cfg))
             return self._json(d)
         m = re.fullmatch(r"/api/runs/(\w+)/solutions(?:/(\d+))?", p)
         if m:
@@ -154,7 +165,7 @@ class Handler(BaseHTTPRequestHandler):
             if not r:
                 return self._err(404, "execução inexistente")
             if m[2] is None:
-                return self._json([dict(i=i, area=s["area"], length=s["length"], n_vias=s["n_vias"], drc=s["drc"])
+                return self._json([dict(i=i, area=s["area"], length=s["length"], n_vias=s["n_vias"], drc=s["drc"], fp_viol=s.get("fp_viol", 0))
                                    for i, s in enumerate(r.solutions)])
             i = int(m[2])
             return self._json(r.solutions[i]) if i < len(r.solutions) else self._err(404, "solução inexistente")
@@ -176,7 +187,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
         def send(kind, data):
-            self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+            self.wfile.write(f"event: {kind}\ndata: {json.dumps(clean(data), allow_nan=False)}\n\n".encode())
             self.wfile.flush()
 
         with r.cond:

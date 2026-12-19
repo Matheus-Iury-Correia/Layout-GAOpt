@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, replace
 
+from engine.ipc2221 import spacing_nm
+
 MM = 1_000_000
 POWER_PAT = re.compile(r"^(pwr|power|vin|vbus|hv|dcbus)", re.I)
 
@@ -15,6 +17,7 @@ class ClassRule:
     clearance: int = 200_000
     via_dia: int = 600_000
     via_drill: int = 300_000
+    voltage: float = 0.0              # tensão de trabalho (V, DC/pico) das redes da classe em relação à referência (0 V)
 
 
 @dataclass(frozen=True)
@@ -37,6 +40,7 @@ class Rules:
     layers: tuple[int, ...] = (0, 2, 3)   # camadas de cobre roteáveis (físicas: 0 TOP, 2 INNER2, 3 BOTTOM)
     ground_plane: bool = True             # L1 = plano de GND (False: GND roteado como rede comum)
     width_override_power: int | None = None
+    ipc_category: str = ""             # "" = desligado; "B1"…"A8": folga mínima da IPC-2221 pela diferença de tensão entre classes
 
     def rule(self, cls: str) -> ClassRule:
         d = dict(self.classes)
@@ -52,10 +56,22 @@ class Rules:
         for x, y, v in self.pair_clearance:
             if {x, y} == {a, b} or (x == y == a == b):
                 c = max(c, v)
+        if self.ipc_category:
+            c = max(c, spacing_nm(self.ipc_category, self.rule(a).voltage - self.rule(b).voltage))
         return c
 
+    def clearance_source(self, a: str, b: str) -> str:
+        """De onde vem a folga entre as classes a e b (transparência na interface): classe, par ou IPC-2221."""
+        base = max(self.rule(a).clearance, self.rule(b).clearance)
+        pair = max([v for x, y, v in self.pair_clearance if {x, y} == {a, b} or (x == y == a == b)], default=0)
+        ipc = spacing_nm(self.ipc_category, self.rule(a).voltage - self.rule(b).voltage) if self.ipc_category else 0
+        best = max(base, pair, ipc)
+        return "IPC-2221" if ipc == best and ipc > max(base, pair) else ("par" if pair == best and pair > base else "classe")
+
     def max_clearance(self) -> int:
-        return max([r.clearance for _, r in self.classes] + [v for *_, v in self.pair_clearance])
+        names = [n for n, _ in self.classes]
+        ipc = [self.clearance(a, b) for a in names for b in names] if self.ipc_category else []
+        return max([r.clearance for _, r in self.classes] + [v for *_, v in self.pair_clearance] + ipc)
 
     def with_class(self, name: str, **kw) -> "Rules":
         d = dict(self.classes)

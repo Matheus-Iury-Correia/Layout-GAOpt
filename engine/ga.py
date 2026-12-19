@@ -51,6 +51,7 @@ class GAConfig:
     max_expand: int = 40_000
     ripup: int = 0                # tentativas de rip-up/negociação por roteamento (0 = guloso puro); só age se houver falha
     prefdir: tuple = ()           # direção preferida por camada de grade, ex.: ("H","V","H"); () = sem preferência
+    diag: bool = False            # permite trilhas a 45° (além de 90°); grade e regras inalteradas
     wrong: int = 0                # custo extra do passo contra a direção preferida
     order_k: int = 0              # indivíduos/geração/ilha com falhas que recebem busca de ORDEM das redes (layout fixo)
     order_budget: int = 8         # roteamentos por indivíduo na busca de ordem (contam no orçamento)
@@ -107,9 +108,9 @@ def _init_worker(board: Board) -> None:
 
 
 def _route_job(a):
-    pl, order, max_expand, retries, ripup, polish, prefdir, wrong = a
+    pl, order, max_expand, retries, ripup, polish, prefdir, wrong, diag = a
     return route(_W["b"], pl, order, max_expand=max_expand, retries=retries, ripup=ripup, polish=polish,
-                 prefdir=prefdir, wrong=wrong)
+                 prefdir=prefdir, wrong=wrong, diag=diag)
 
 
 class Problem:
@@ -130,6 +131,7 @@ class Problem:
         self.partners = {r: sorted(v) for r, v in self.partners.items()}   # ordem estável entre processos
         fixed_pl = {c.ref: c.fixed for c in board.components if c.fixed is not None}
         self.fixed_cy = [courtyard(board, board.comp(r), p) for r, p in fixed_pl.items()]
+        self.gapm = self._gap_matrix(fixed_pl)
         self.floor = sum(courtyard(board, board.comp(r), Placement(0, 0, 0)).area for r in self.mov) / 1e12 \
             + sum(c.area for c in self.fixed_cy) / 1e12
         offs = [(dx, dy) for dx in range(-48, 49) for dy in range(-48, 49)]
@@ -147,6 +149,29 @@ class Problem:
         self.evals = 0
         self.pool = None
 
+    def _gap_matrix(self, fixed_pl) -> np.ndarray:
+        """Folga mínima exigida entre courtyards de cada par (móvel k × [fixas..., móveis...]): o maior entre
+        `component_gap` e (clearance exigida entre os pads dos dois, classes diferentes) − 2·margem do courtyard.
+        Com as regras padrão isto é exatamente `component_gap` (comportamento anterior)."""
+        b, R = self.b, self.b.rules
+        refs = list(fixed_pl) + self.mov
+        cl = []
+        for r in refs:
+            cs = set()
+            for pd in b.comp(r).fp.pads:
+                net = self.nm.get((r, pd.name))
+                cs.add((net, self.netcls.get(net, R.default_class)))
+            cl.append(cs)
+        F = len(fixed_pl)
+        G = np.full((self.n, len(refs)), R.component_gap, dtype=np.int64)
+        for k in range(self.n):
+            for j in range(len(refs)):
+                if j == F + k:
+                    continue
+                need = max((R.clearance(ca, cb) for na, ca in cl[F + k] for nb, cb in cl[j] if na is None or na != nb), default=0)
+                G[k, j] = max(R.component_gap, need - 2 * R.courtyard_margin)
+        return G
+
     # ---- representação
     def placements(self, ind: Ind) -> dict[str, Placement]:
         return {r: Placement(int(ind.pos[k, 0]), int(ind.pos[k, 1]), int(ind.rot[k]) * 90) for k, r in enumerate(self.mov)}
@@ -155,11 +180,11 @@ class Problem:
         o = self.cyo[k][rot]
         return Rect(x + o[0], y + o[1], x + o[2], y + o[3])
 
-    def _free(self, k: int, rot: int, X: np.ndarray, Y: np.ndarray, placed: np.ndarray) -> np.ndarray:
+    def _free(self, k: int, rot: int, X: np.ndarray, Y: np.ndarray, placed: np.ndarray, cols=None) -> np.ndarray:
         """Vetorizado: quais posições candidatas (X,Y) são legais para a peça k (região, keepouts, folga)."""
         o = self.cyo[k][rot]
         x0, y0, x1, y1 = X + o[0], Y + o[1], X + o[2], Y + o[3]
-        g, r = self.b.rules.component_gap, self.b.region
+        g, r = (self.b.rules.component_gap if cols is None else self.gapm[k, cols][None, :]), self.b.region
         ok = (x0 >= r.x0) & (y0 >= r.y0) & (x1 <= r.x1) & (y1 <= r.y1)
         for z in self.b.blocked:
             ok &= ~((x0 < z.x1) & (z.x0 < x1) & (y0 < z.y1) & (z.y0 < y1))
@@ -175,18 +200,21 @@ class Problem:
         for i, f in enumerate(self.fixed_cy):
             placed[i] = (f.x0, f.y0, f.x1, f.y1)
         m = len(self.fixed_cy)
+        F = m
+        cols = list(range(F))
         for k in rng.permutation(self.n):
             k = int(k)
             x, y = int(ind.pos[k, 0]) // SNAP * SNAP, int(ind.pos[k, 1]) // SNAP * SNAP
             rot = int(ind.rot[k])
-            if not self._free(k, rot, np.array([x]), np.array([y]), placed[:m])[0]:
-                ok = self._free(k, rot, x + self.offsets[:, 0], y + self.offsets[:, 1], placed[:m])
+            if not self._free(k, rot, np.array([x]), np.array([y]), placed[:m], cols)[0]:
+                ok = self._free(k, rot, x + self.offsets[:, 0], y + self.offsets[:, 1], placed[:m], cols)
                 if ok.any():
                     j = int(np.argmax(ok))
                     x, y = x + int(self.offsets[j, 0]), y + int(self.offsets[j, 1])
             ind.pos[k] = (x, y)
             o = self.cyo[k][rot]
             placed[m] = (x + o[0], y + o[1], x + o[2], y + o[3])
+            cols.append(F + k)
             m += 1
         ind.ev = None
         return ind
@@ -208,6 +236,7 @@ class Problem:
         for k in order:
             k = int(k)
             others = np.delete(rects, base + k, axis=0)
+            ocols = np.delete(np.arange(base + self.n), base + k)
             for axis in rng.permutation(2):
                 d = cen[axis] - ind.pos[k, axis]
                 sgn = 0 if abs(d) < SNAP else (1 if d > 0 else -1)
@@ -217,7 +246,7 @@ class Problem:
                 t = np.arange(1, n + 1) * SNAP * sgn
                 X = ind.pos[k, 0] + (t if axis == 0 else 0 * t)
                 Y = ind.pos[k, 1] + (t if axis == 1 else 0 * t)
-                ok = self._free(k, int(ind.rot[k]), X, Y, others)
+                ok = self._free(k, int(ind.rot[k]), X, Y, others, ocols)
                 bad = np.nonzero(~ok)[0]
                 go = int(bad[0]) if len(bad) else n          # maior prefixo todo legal
                 if go:
@@ -229,15 +258,15 @@ class Problem:
 
     def conflicts(self, ind: Ind) -> int:
         """Pares de courtyards que violam a folga, mais peças fora da região ou em keepout (0 = legal)."""
-        gap, b = self.b.rules.component_gap, self.b
+        b = self.b
+        F = len(self.fixed_cy)
         rects = [self.cy(k, int(ind.pos[k, 0]), int(ind.pos[k, 1]), int(ind.rot[k])) for k in range(self.n)]
         n = 0
         for i, r in enumerate(rects):
             if not b.region.contains(r) or any(r.intersects(z) for z in b.blocked):
                 n += 1
-            rg = r.inflate(gap)
-            n += sum(rg.intersects(o) for o in self.fixed_cy)
-            n += sum(rg.intersects(o) for o in rects[i + 1:])
+            n += sum(r.inflate(int(self.gapm[i, j])).intersects(o) for j, o in enumerate(self.fixed_cy))
+            n += sum(r.inflate(int(self.gapm[i, F + j])).intersects(o) for j, o in enumerate(rects) if j > i)
         return n
 
     def random_ind(self, rng: np.random.Generator, spread: float | None = None) -> Ind:
@@ -433,7 +462,7 @@ class Problem:
     # ---- avaliação
     def _key(self, ind: Ind, cfg: GAConfig, retries: int) -> bytes:
         return (ind.pos.tobytes() + ind.rot.tobytes() + np.argsort(ind.key).astype(np.int16).tobytes()
-                + bytes([retries]) + repr((cfg.mode, cfg.alpha, cfg.beta, cfg.max_expand, cfg.ripup, cfg.polish, cfg.prefdir, cfg.wrong)).encode())
+                + bytes([retries]) + repr((cfg.mode, cfg.alpha, cfg.beta, cfg.max_expand, cfg.ripup, cfg.polish, cfg.prefdir, cfg.wrong) + ((cfg.diag,) if cfg.diag else ())).encode())
 
     def _illegal_route(self, conf: int) -> RouteResult:
         # layout ilegal (legalize não achou lugar): não roteia, conta como todos os pinos abertos
@@ -458,10 +487,10 @@ class Problem:
                 todo[key] = (pl, order, conf)
         jobs = [(k, v) for k, v in todo.items() if not v[2]]
         if self.pool is not None and len(jobs) > 1:
-            routed = self.pool.map(_route_job, [(v[0], v[1], cfg.max_expand, retries, cfg.ripup, cfg.polish, cfg.prefdir, cfg.wrong) for _, v in jobs], chunksize=1)
+            routed = self.pool.map(_route_job, [(v[0], v[1], cfg.max_expand, retries, cfg.ripup, cfg.polish, cfg.prefdir, cfg.wrong, cfg.diag) for _, v in jobs], chunksize=1)
         else:
             routed = [route(self.b, v[0], v[1], max_expand=cfg.max_expand, retries=retries, ripup=cfg.ripup,
-                       polish=cfg.polish, prefdir=cfg.prefdir, wrong=cfg.wrong) for _, v in jobs]
+                       polish=cfg.polish, prefdir=cfg.prefdir, wrong=cfg.wrong, diag=cfg.diag) for _, v in jobs]
         res_of = {k: r for (k, _), r in zip(jobs, routed)}
         for key, (pl, order, conf) in todo.items():
             res = res_of[key] if not conf else self._illegal_route(conf)
@@ -808,7 +837,7 @@ def _run(P, board, cfg, initial, ref, callback, rng, should_stop=None, progress=
                     o0 = [P.netnames[j] for j in np.argsort(src.key)]
                     o, r, used = search_order(P.b, P.placements(src), o0, cfg.order_budget,
                                               np.random.default_rng(int(rng.integers(1 << 31))),
-                                              max_expand=cfg.max_expand, ripup=cfg.ripup)
+                                              max_expand=cfg.max_expand, ripup=cfg.ripup, diag=cfg.diag)
                     P.evals += used
                     if r.open_pins < src.ev.open_pins:
                         pos = {n: k / len(o) for k, n in enumerate(o)}

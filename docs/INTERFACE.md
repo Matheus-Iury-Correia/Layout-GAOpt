@@ -14,6 +14,9 @@ Uso: `python -m app --port 8765` e abrir http://127.0.0.1:8765 (somente 127.0.0.
 `GET /api/boards|schema|history|runs`, `POST /api/runs`, `GET /api/runs/{id}`, `GET /api/runs/{id}/events` (SSE: snapshot, row, front, status, end), `POST /api/runs/{id}/stop`, `DELETE /api/runs/{id}`, `GET /api/runs/{id}/solutions[/i]`, `GET /api/boards/{id}/initial`, `POST /api/boards/upload?name=x.kicad_pcb`.
 O formulário é montado a partir de `/api/schema`: um parâmetro novo no motor só precisa entrar em `app/schema.py`.
 
+## Cenário e setup (painel "Cenário e setup")
+Transparência total por cenário: valores globais de regra, classes de rede (largura, folga, via, furo, tensão), regras por par de classes, categoria IPC-2221, atribuição rede→classe, folga efetiva entre classes (calculada, com a origem: classe, par ou IPC), avisos de consistência e de footprint, e todos os parâmetros do GA e do roteador (incluindo trilhas a 45°). Itens fixos aparecem com cadeado (grade 0,25 mm, camadas, plano de GND). Cada execução guarda o cenário completo; a fonte "Execução ativa" mostra em leitura e "Usar como novo cenário" copia para edição. API: `GET /api/boards/{id}/setup`, `POST /api/setup/preview`, `scenario` em `POST /api/runs`.
+
 ## Flexibilidade da tela
 - Painéis em grade de 12 colunas: arrastar pelo cabeçalho, redimensionar pelo canto, teclado (setas / Shift+setas), maximizar (duplo clique), fechar, **adicionar quantos painéis quiser** (vários gráficos de convergência com métricas distintas, vários Pareto com eixos distintos, vários layouts para comparar “antes × depois” ou duas execuções).
 - Disposições prontas (Monitoramento, Comparação, Foco no layout, Dois layouts) + disposição personalizada salva em `localStorage`.

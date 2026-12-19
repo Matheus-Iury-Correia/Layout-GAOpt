@@ -86,3 +86,7 @@ svg text{fill:var(--muted);font-size:11px;font-family:inherit}
   .panel-head{cursor:default}
 }
 @media (prefers-reduced-motion:reduce){.panel,.ph{transition:none}}
+.form{grid-template-columns:minmax(0,1fr)}
+.form details{min-width:0;overflow-x:auto}
+.form table input[type=number]{width:68px} .form table input[type=text]{width:90px} .form table select{max-width:110px}
+.field>span,.field{min-width:0}
