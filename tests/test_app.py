@@ -169,3 +169,36 @@ def test_export_kicad_refused_for_synthetic(srv):
     with pytest.raises(urllib.error.HTTPError) as e:
         U.urlopen(base + f"/api/runs/{r['id']}/solutions/0/export?format=kicad")
     assert e.value.code == 400
+
+
+def test_netlist_edit_preview_and_run(srv):
+    base, _ = srv
+    d = get(base, "/api/boards/halfbridge/setup")
+    edit = {"remove": ["RP"], "add": [{"ref": "C9", "footprint": "C0603", "pins": {"1": "VCC", "2": "GND"}}],
+            "connect": [{"ref": "RG1", "pad": "2", "net": "GL"}], "lock": ["U1"]}
+    sc = {"rules": d["rules"], "netlist": edit}
+    pv = post(base, "/api/setup/preview", {"board": "halfbridge", "scenario": sc})
+    refs = [c["ref"] for c in pv["netlist"]["components"]]
+    assert "RP" not in refs and "C9" in refs
+    assert pv["netlist_report"]["hash_before"] == d["netlist_hash"] != pv["netlist_report"]["hash_after"]
+    assert pv["base_netlist_hash"] == d["netlist_hash"]
+    assert {c["ref"] for c in pv["initial"]["components"]} == set(refs)
+    assert next(c for c in pv["netlist"]["components"] if c["ref"] == "U1")["fixed"]
+    with pytest.raises(urllib.error.HTTPError) as e:     # edição inválida: 400 com mensagem, não 500
+        post(base, "/api/setup/preview", {"board": "halfbridge", "scenario": {"netlist": {"remove": ["ZZ"]}}})
+    assert e.value.code == 400
+    with pytest.raises(urllib.error.HTTPError) as e:
+        post(base, "/api/runs", {"board": "halfbridge", "scenario": {"netlist": {"remove": ["ZZ"]}}, "params": {"max_evals": 20}})
+    assert e.value.code == 400
+    r = post(base, "/api/runs", {"board": "halfbridge", "scenario": sc, "params": {"max_evals": 40, "pop": 8, "max_seconds": 60}})
+    for _ in range(120):
+        s = get(base, f"/api/runs/{r['id']}")
+        if s["status"] in ("done", "failed", "stopped", "timeout"):
+            break
+        time.sleep(1)
+    assert s["status"] == "done", s
+    sols = get(base, f"/api/runs/{r['id']}/solutions")
+    assert sols and all(x["drc"] == 0 for x in sols)
+    sol0 = get(base, f"/api/runs/{r['id']}/solutions/0")
+    assert {c["ref"] for c in sol0["components"]} == set(refs)
+    assert s["scenario"]["netlist"]["remove"] == ["RP"]

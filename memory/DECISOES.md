@@ -96,3 +96,6 @@ sem fato novo (coluna "Só reabrir se").
 - **U-05** Multiprocessamento portátil (`engine/parallel.py`): fork se existir, senão spawn; `PCBC_MP` força.
 
 - **R-10** Via sobre/junto de pad proibida por padrão (`Rules.via_in_pad=False`, `via_pad_gap` 0,1 mm placeholder): roteador bloqueia células (máscara `_vip_mask`, qualquer rede), DRC acusa `via_in_pad`. Antes: 86 % / 62 % das vias (halfbridge/inverter) tocavam pads da própria rede sem aviso. Opção na aba Regras para fabricante com via preenchida e tampada. `RESULT_COMPAT` = 6 (resultados antigos invalidados).
+
+- **R-11** Netlist editável por cenário (`scenario.netlist`: remove/add/connect/lock/unlock, `app/netlist.py`): R-06 vale DENTRO de uma execução; a edição é explícita, com hash antes/depois, e cada edição é uma nova otimização. Só footprints SMD da biblioteca da placa podem ser adicionados; redes que ficam com 1 pino (não-plano) são descartadas com aviso.
+- **U-06** Painel "Netlist e esquemático" (tabela + esquemático gerado; sem importar `.kicad_sch` por ora). Bateria por estados de instância: `tools/cases.py`, `tests/cases/`, `docs/TESTES_AUTOMATICOS.md`; bugs em `docs/BUGS.md`.

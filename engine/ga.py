@@ -785,12 +785,12 @@ def _run(P, board, cfg, initial, ref, callback, rng, should_stop=None, progress=
             if len(H.archive) > 400:
                 H.archive = H.archive[:400]
 
+    t_start = time.time()      # o relógio da parada forçada inclui a avaliação da população inicial (BUG-005)
     for pop in islands:
         P.evaluate_many(pop, cfg)
         for ind in pop:
             record(ind)
 
-    t_start = time.time()
     while P.evals < cfg.max_evals:
         if time.time() - t_start > cfg.max_seconds:
             H.stopped = "tempo"

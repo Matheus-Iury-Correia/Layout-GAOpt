@@ -97,3 +97,5 @@ svg text{fill:var(--muted);font-size:11px;font-family:inherit}
 .tour-dots{display:flex;gap:6px;margin-top:10px} .tour-dots i{width:8px;height:8px;border-radius:50%;background:var(--border)} .tour-dots i.on{background:var(--accent)}
 .tour-hint{font-size:13px}
 .hint-box{margin:12px;padding:10px 12px;border:1px dashed var(--border);border-radius:8px;color:var(--muted);font-size:13px;line-height:1.5}
+tr.sel{background:color-mix(in srgb,var(--accent) 14%,transparent)} tbody tr{cursor:default}
+.seg{display:inline-flex;gap:4px}

@@ -22,7 +22,7 @@ Soluções do GA (halfbridge e inverter, 30 s cada): **86 % (57/66) e 62 % (255/
 
 ## Status
 - **M-01/M-04 implementados** (R-10): via proibida sobre/junto de pad, placeholder 0,1 mm, opção de permitir; 0 violações `via_in_pad` em halfbridge/inverter; `tests/test_dfm.py`.
-- Próximos: M-03/M-08, editor de netlist, esquemático.
+- Próximos: M-03/M-08 (sliver de máscara, antenas). Editor de netlist e esquemático: feitos (R-11, U-06).
 
 ## Ordem de implementação proposta
 1. M-01/M-04 (bloqueia o defeito observado) + `via_in_pad` no DRC + parâmetro `via_in_pad: proibir|permitir` na aba Regras (e em `ClassRule`/`Rules`); teste de fuzz e re-medição.

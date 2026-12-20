@@ -98,8 +98,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(r.summary(), 201)
             if u.path == "/api/setup/preview":
                 d = json.loads(body or b"{}")
-                board, _ = B.load(d.get("board", "halfbridge"))
-                return self._json(SC.describe(board, d.get("scenario")))
+                board, ini = B.load(d.get("board", "halfbridge"))
+                try:
+                    return self._json(SC.describe(board, d.get("scenario"), ini))
+                except ValueError as e:
+                    return self._err(400, f"edição inválida: {e}")
             m = re.fullmatch(r"/api/runs/(\w+)/stop", u.path)
             if m:
                 return self._json({"ok": self.mgr.stop(m[1])})
@@ -141,8 +144,8 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/api/boards/([^/]+)/setup", p)
         if m:
             from urllib.parse import unquote
-            board, _ = B.load(unquote(m[1]))
-            return self._json(SC.describe(board))
+            board, ini = B.load(unquote(m[1]))
+            return self._json(SC.describe(board, None, ini))
         m = re.fullmatch(r"/api/boards/([^/]+)/initial", p)
         if m:
             from urllib.parse import unquote

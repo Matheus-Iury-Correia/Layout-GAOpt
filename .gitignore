@@ -15,3 +15,4 @@ dist/
 
 # execuções da interface (resultados, uploads)
 runs/
+tests/cases/falhas/

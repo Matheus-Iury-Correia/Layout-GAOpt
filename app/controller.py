@@ -36,7 +36,7 @@ def _worker(q, stop, board_id: str, cfg, use_initial: bool, scenario=None):
         from engine.ga import run
         from engine.model import Layout
         board, initial = B.load(board_id)
-        board = SC.apply_scenario(board, scenario)
+        board, initial, nrep = SC.apply_full(board, initial, scenario)
         q.put(("info", board_info(board)))
         q.put(("initial", layout_json(board, initial)))
 
@@ -107,8 +107,12 @@ class RunManager:
 
     # ---------- API
     def create(self, board_id: str, params: dict, label: str = "", scenario: dict | None = None) -> Run:
-        board, _ = B.load(board_id)  # valida a placa
-        errs = [w for w in SC.validate(SC.apply_scenario(board, scenario)) if w["level"] == "erro"]
+        board, ini0 = B.load(board_id)  # valida a placa
+        try:
+            nb = SC.apply_full(board, ini0, scenario)[0]
+        except ValueError as e:
+            raise ValueError(f"edição de netlist inválida: {e}") from e
+        errs = [w for w in SC.validate(nb) if w["level"] == "erro"]
         if errs:
             raise ValueError("regras inválidas: " + "; ".join(e["msg"] for e in errs))
         cfg = build_config(params)

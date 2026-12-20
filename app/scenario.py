@@ -47,10 +47,20 @@ def matrix(R: Rules) -> dict:
             "cells": [[{"mm": _mm(R.clearance(a, b)), "src": R.clearance_source(a, b)} for b in names] for a in names]}
 
 
-def apply_scenario(board: Board, sc: dict | None) -> Board:
-    """Devolve uma NOVA placa com as regras/classes do cenário. Conectividade (netlist) nunca muda (R-06)."""
+def apply_scenario(board: Board, sc: dict | None, initial: dict | None = None):
+    """Devolve uma NOVA placa com as regras/classes do cenário (só a placa)."""
+    return apply_full(board, initial or {}, sc)[0]
+
+
+def apply_full(board: Board, initial: dict, sc: dict | None):
+    """(placa, posições iniciais, relatório da edição de netlist). Sem `netlist` no cenário a conectividade nunca muda (R-06);
+    com ela, a edição é explícita e fica registrada (R-11)."""
+    from app.netlist import apply_netlist, is_empty
     if not sc:
-        return board
+        return board, dict(initial), None
+    base = board
+    board, initial, rep = apply_netlist(board, initial, sc.get("netlist"))
+    edited = not is_empty(sc.get("netlist"))
     R = board.rules
     rj = sc.get("rules")
     if rj:
@@ -74,7 +84,9 @@ def apply_scenario(board: Board, sc: dict | None) -> Board:
         nets = tuple(Net(n.name, nc.get(n.name, n.cls), n.pins, n.plane) for n in board.nets)
     out = dataclasses.replace(board, rules=R, nets=nets)
     assert {(n.name, n.pins) for n in out.nets} == {(n.name, n.pins) for n in board.nets}
-    return out
+    if not edited:
+        assert {(n.name, n.pins) for n in out.nets} == {(n.name, n.pins) for n in base.nets}
+    return out, initial, rep
 
 
 def validate(board: Board) -> list[dict]:
@@ -122,10 +134,15 @@ def validate(board: Board) -> list[dict]:
     return out
 
 
-def describe(board: Board, sc: dict | None = None) -> dict:
-    b = apply_scenario(board, sc)
+def describe(board: Board, sc: dict | None = None, initial: dict | None = None) -> dict:
+    from app.netlist import netlist_json
+    from app.serializers import board_info, layout_json
+    b, ini, rep = apply_full(board, initial or {}, sc)
     R = b.rules
-    return {
+    extra = {"netlist": netlist_json(b), "netlist_report": rep, "base_netlist_hash": netlist_hash(board)}
+    if initial is not None:
+        extra.update(info=board_info(b), initial=layout_json(b, ini))
+    return {**extra,
         "rules": rules_to_json(R), "matrix": matrix(R), "warnings": validate(b),
         "nets": [{"name": n.name, "cls": n.cls, "pins": len(n.pins), "plane": bool(R.is_plane(n))} for n in b.nets],
         "ipc_categories": {k: v[0] for k, v in CATEGORIES.items()}, "netlist_hash": netlist_hash(b),

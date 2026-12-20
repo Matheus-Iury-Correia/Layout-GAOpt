@@ -1,0 +1,213 @@
+[
+ {
+  "id": "nl-sem-edicao",
+  "board": "halfbridge",
+  "note": "controle: cenário vazio mantém o hash",
+  "run": false,
+  "scenario": {}
+ },
+ {
+  "id": "nl-remove-rp",
+  "board": "halfbridge",
+  "note": "remover RP deixa PWM/EN com 1 pino cada",
+  "scenario": {
+   "netlist": {
+    "remove": [
+     "RP"
+    ]
+   }
+  }
+ },
+ {
+  "id": "nl-remove-cin",
+  "board": "halfbridge",
+  "scenario": {
+   "netlist": {
+    "remove": [
+     "CIN"
+    ]
+   }
+  }
+ },
+ {
+  "id": "nl-add-cap",
+  "board": "halfbridge",
+  "scenario": {
+   "netlist": {
+    "add": [
+     {
+      "ref": "C9",
+      "footprint": "C0603",
+      "pins": {
+       "1": "VCC",
+       "2": "GND"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "nl-add-nova-rede",
+  "board": "halfbridge",
+  "scenario": {
+   "netlist": {
+    "add": [
+     {
+      "ref": "R9",
+      "footprint": "R0603",
+      "pins": {
+       "1": "EN",
+       "2": "NOVA"
+      }
+     },
+     {
+      "ref": "R10",
+      "footprint": "R0603",
+      "pins": {
+       "1": "NOVA",
+       "2": "GND"
+      }
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "nl-religar-pino",
+  "board": "halfbridge",
+  "scenario": {
+   "netlist": {
+    "connect": [
+     {
+      "ref": "RG1",
+      "pad": "2",
+      "net": "GL"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "nl-desconectar",
+  "board": "halfbridge",
+  "run": false,
+  "scenario": {
+   "netlist": {
+    "connect": [
+     {
+      "ref": "RP",
+      "pad": "2",
+      "net": ""
+     }
+    ]
+   }
+  }
+ },
+ {
+  "id": "nl-travar",
+  "board": "halfbridge",
+  "scenario": {
+   "netlist": {
+    "lock": [
+     "U1"
+    ]
+   }
+  }
+ },
+ {
+  "id": "nl-err-ref-inexistente",
+  "board": "halfbridge",
+  "scenario": {
+   "netlist": {
+    "remove": [
+     "ZZ"
+    ]
+   }
+  },
+  "expect": {
+   "error": "inexistente"
+  }
+ },
+ {
+  "id": "nl-err-footprint",
+  "board": "halfbridge",
+  "scenario": {
+   "netlist": {
+    "add": [
+     {
+      "ref": "A1",
+      "footprint": "XYZ",
+      "pins": {}
+     }
+    ]
+   }
+  },
+  "expect": {
+   "error": "footprint"
+  }
+ },
+ {
+  "id": "nl-err-ref-duplicado",
+  "board": "halfbridge",
+  "scenario": {
+   "netlist": {
+    "add": [
+     {
+      "ref": "Q1",
+      "footprint": "DPAK",
+      "pins": {}
+     }
+    ]
+   }
+  },
+  "expect": {
+   "error": "já existe"
+  }
+ },
+ {
+  "id": "nl-err-sem-moveis",
+  "board": "chain6",
+  "scenario": {
+   "netlist": {
+    "remove": [
+     "R0",
+     "R1",
+     "R2",
+     "R3",
+     "R4",
+     "R5"
+    ]
+   }
+  },
+  "expect": {
+   "error": "nenhum componente móvel"
+  }
+ },
+ {
+  "id": "nl-inversor-remove-fase",
+  "board": "inverter",
+  "note": "remover a fase A inteira do inversor",
+  "params": {
+   "max_evals": 30,
+   "pop": 6,
+   "max_seconds": 90
+  },
+  "scenario": {
+   "netlist": {
+    "remove": [
+     "QHA",
+     "QLA",
+     "UA",
+     "RGHA",
+     "RGLA",
+     "CBA",
+     "DBA",
+     "CVA",
+     "RPA"
+    ]
+   }
+  },
+  "expect": {}
+ }
+]

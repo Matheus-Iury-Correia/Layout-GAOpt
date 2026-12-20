@@ -24,7 +24,7 @@ export default {
     async function ensureDraft() {
       if (!D.setup || D.setup.board !== D.board) { const s = await api.boardSetup(D.board); D.setup = { ...s, board: D.board }; D.scenario = { rules: clone(s.rules), net_classes: Object.fromEntries(s.nets.map((n) => [n.name, n.cls])) }; }
     }
-    function scenarioOf(v) { return { rules: v.scenario.rules, net_classes: v.scenario.net_classes }; }
+    function scenarioOf(v) { return { rules: v.scenario.rules, net_classes: v.scenario.net_classes, netlist: v.scenario.netlist }; }
     function refresh() { clearTimeout(timer); timer = setTimeout(async () => { try { const p = await loadSetup(D.board, scenarioOf(D)); D.setup = { ...p, board: D.board }; D.warnings = p.warnings; renderMatrix(); renderFoot(); } catch (e) { D.warnings = [{ level: 'erro', msg: e.message }]; renderFoot(); } }, 250); }
 
     const num = (obj, key, step = 0.05, min = 0, dis = ro) => h('input', { type: 'number', step, min, value: obj[key], disabled: ro, onchange: (e) => { obj[key] = Number(e.target.value); refresh(); } });
