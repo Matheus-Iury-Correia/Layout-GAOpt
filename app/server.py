@@ -103,6 +103,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(SC.describe(board, d.get("scenario"), ini))
                 except ValueError as e:
                     return self._err(400, f"edição inválida: {e}")
+            if u.path == "/api/netlist/suggest":
+                d = json.loads(body or b"{}")
+                board, ini = B.load(d.get("board", "halfbridge"))
+                try:
+                    from app import magic
+                    edited = SC.apply_full(board, ini, d.get("scenario"))[0]
+                    return self._json({"suggestions": magic.suggest(board, edited)})
+                except ValueError as e:
+                    return self._err(400, f"edição inválida: {e}")
             m = re.fullmatch(r"/api/runs/(\w+)/stop", u.path)
             if m:
                 return self._json({"ok": self.mgr.stop(m[1])})

@@ -1,5 +1,5 @@
 import { h, svg, fmt, raf, toast } from '../util.js';
-import { state } from '../store.js';
+import { state, setSel, pickComp } from '../store.js';
 import { api } from '../api.js';
 
 const LAYER_COL = { 0: 'var(--l-top)', 2: 'var(--l-inner)', 3: 'var(--l-bot)' };
@@ -16,8 +16,10 @@ export default {
     const runSel = h('select', { 'aria-label': 'Execução', onchange: (e) => { cfg.runId = e.target.value || null; cfg.sol = 'best'; ctx.save(); fillSolOpts(); load(); } });
     const netSel = h('select', { 'aria-label': 'Destacar rede', onchange: (e) => { cfg.net = e.target.value; ctx.save(); draw(); } });
     const cb = (k, t) => h('label', {}, h('input', { type: 'checkbox', checked: !!cfg.show[k], onchange: (e) => { cfg.show[k] = e.target.checked; ctx.save(); draw(); } }), t);
-    opts.append(h('label', {}, 'Execução', runSel), h('label', {}, 'Solução', solSel), h('label', {}, 'Rede', netSel),
-      cb(0, 'TOP'), cb(2, 'INNER2'), cb(3, 'BOTTOM'), cb('vias', 'vias'), cb('pads', 'pads'), cb('court', 'courtyard'), cb('refs', 'refs'), cb('region', 'região'),
+    const compSel = h('select', { 'aria-label': 'Componente', onchange: (e) => { if (e.target.value) { pickComp(e.target.value, false, 'layout-list'); } else setSel({ refs: [], net: null }, 'layout-list'); } });
+    const fillComps = () => { compSel.replaceChildren(h('option', { value: '' }, '(nenhum)'), ...(data?.components || []).map((c) => h('option', { value: c.ref, selected: state.sel.refs.has(c.ref) }, `${c.ref} · ${c.fp}`))); };
+    opts.append(h('label', {}, 'Componente', compSel), h('label', {}, h('input', { type: 'checkbox', checked: cfg.follow !== false, onchange: (e) => { cfg.follow = e.target.checked; ctx.save(); } }), 'seguir seleção'), h('label', {}, 'Execução', runSel), h('label', {}, 'Solução', solSel), h('label', {}, 'Rede', netSel),
+      h('details', { class: 'opts-more' }, h('summary', { text: 'Exibir' }), h('div', { class: 'opts-pop' }, cb(0, 'TOP'), cb(2, 'INNER2'), cb(3, 'BOTTOM'), cb('vias', 'vias'), cb('pads', 'pads'), cb('court', 'courtyard'), cb('refs', 'refs'), cb('region', 'região'))),
       h('button', { class: 'btn sm', onclick: () => { vb = null; draw(); } }, 'Ajustar'),
       h('button', { class: 'btn sm', title: 'Baixa a solução exibida em JSON', onclick: () => exp('json') }, '⬇ JSON'),
       h('button', { class: 'btn sm', title: 'Baixa .kicad_pcb (placas importadas do KiCad)', onclick: () => exp('kicad') }, '⬇ .kicad_pcb'));
@@ -32,23 +34,27 @@ export default {
     const rid = () => cfg.runId || state.active;
     function fillRunOpts() { runSel.replaceChildren(h('option', { value: '' }, '(ativa)'), ...[...state.runs.values()].map((r) => h('option', { value: r.s.id, selected: cfg.runId === r.s.id }, r.s.label))); }
     function fillSolOpts() {
-      const r = state.runs.get(rid()); solSel.replaceChildren(h('option', { value: 'initial' }, 'Inicial (antes)'), h('option', { value: 'best' }, 'Melhor área'),
+      const r = state.runs.get(rid()); solSel.replaceChildren(h('option', { value: 'draft' }, 'Rascunho (netlist editada)'), h('option', { value: 'initial' }, 'Inicial (antes)'), h('option', { value: 'best' }, 'Melhor área'),
         ...(r?.solutions || []).map((s, i) => h('option', { value: String(i) }, `#${i} · ${fmt(s.area)} mm² · ${fmt(s.length)} mm · ${s.n_vias} vias${s.fp_viol ? ` · ⚠ ${s.fp_viol} footprint` : ''}`)));
       solSel.value = cfg.sol;
     }
     async function load() {
-      const id = rid(), r = state.runs.get(id), seq = ++loadSeq; if (!r) { data = null; draw(); return; }
+      const id = rid(), r = state.runs.get(id), seq = ++loadSeq;
+      if (cfg.sol === 'draft') { const ds = state.draft?.setup; data = ds?.initial || null; info = ds?.info || null; vb = null; fillNets(); ctx.setTitle('Layout · rascunho do cenário'); draw(); return; }
+      if (!r) { data = null; draw(); return; }
       try {
         if (cfg.sol === 'initial') data = r.initial || (await api.initial(id));
         else if (!r.solutions.length) data = r.initial; // enquanto roda, mostra o inicial
         else data = await api.solution(id, cfg.sol === 'best' ? 0 : +cfg.sol);
-        if (seq !== loadSeq) return; info = r.info; vb = null; const nets = (info?.nets || []).map((n) => n.name);
-        netSel.replaceChildren(h('option', { value: '' }, '(todas)'), ...nets.map((n) => h('option', { value: n, selected: cfg.net === n }, n)));
+        if (seq !== loadSeq) return; info = r.info; vb = null; fillNets();
         ctx.setTitle(`Layout · ${r.s.label}`); draw();
       } catch (e) { data = null; draw(); }
     }
+    function fillNets() { const nets = (info?.nets || []).map((n) => n.name); netSel.replaceChildren(h('option', { value: '' }, '(todas)'), ...nets.map((n) => h('option', { value: n, selected: cfg.net === n }, n))); }
     const netColor = (n) => { const i = (info?.nets || []).findIndex((x) => x.name === n); return i < 0 ? '#888' : NETPAL[i % NETPAL.length]; };
+    let lastData = null;
     function draw() {
+      if (data !== lastData) { lastData = data; fillComps(); }
       sv.replaceChildren(); const W = fill.clientWidth, H = fill.clientHeight; if (!data || !info || W < 40) { sv.append(svg('text', { x: 20, y: 30 }, 'Inicie uma execução (painel “Cenário e setup” → ▶ Iniciar): a placa e o melhor layout aparecem aqui.')); return; }
       const [rx0, ry0, rx1, ry1] = info.region; const pad = 4;
       if (!vb) {
@@ -58,12 +64,15 @@ export default {
       }
       const asp = W / H; let { x, y, w, h: hh } = vb; if (w / hh < asp) { const nw = hh * asp; x -= (nw - w) / 2; w = nw; } else { const nh = w / asp; y -= (nh - hh) / 2; hh = nh; }
       sv.setAttribute('viewBox', `${x} ${-(y + hh)} ${w} ${hh}`); sv.__v = { x, y, w, h: hh, W, H };
-      const g = svg('g', { transform: 'scale(1,-1)' }); sv.append(g); const S = cfg.show, hi = cfg.net, dim = (n) => (hi && n !== hi ? 0.18 : 1);
+      const g = svg('g', { transform: 'scale(1,-1)' }); sv.append(g); const S = cfg.show, hi = state.sel.net || cfg.net, SR = state.sel.refs, selNets = new Set();
+      if (SR.size && !hi) data.components.forEach((c) => { if (SR.has(c.ref)) c.pads.forEach((p) => p.net && selNets.add(p.net)); });
+      const dim = (n) => (hi ? (n !== hi ? 0.18 : 1) : selNets.size ? (selNets.has(n) ? 1 : 0.18) : 1), cdim = (ref) => (SR.size && !SR.has(ref) ? 0.4 : 1);
       if (S.region) g.append(svg('rect', { x: rx0, y: ry0, width: rx1 - rx0, height: ry1 - ry0, fill: 'none', stroke: 'var(--muted)', 'stroke-dasharray': '1 1', 'stroke-width': 0.15 }));
       (info.blocked || []).forEach((b) => g.append(svg('rect', { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1], fill: 'var(--danger)', 'fill-opacity': 0.12 })));
       if (S.court) data.components.forEach((c) => g.append(svg('rect', { x: c.court[0], y: c.court[1], width: c.court[2] - c.court[0], height: c.court[3] - c.court[1], fill: 'none', stroke: 'var(--court)', 'stroke-width': 0.12, 'stroke-dasharray': '0.6 0.4' })));
       for (const L of [3, 2, 0]) if (S[L]) data.tracks.filter((t) => t.layer === L).forEach((t) => g.append(svg('line', { x1: t.a[0], y1: t.a[1], x2: t.b[0], y2: t.b[1], stroke: LAYER_COL[L], 'stroke-width': t.w, 'stroke-linecap': 'round', opacity: 0.8 * dim(t.net) })));
-      if (S.pads) data.components.forEach((c) => c.pads.forEach((p) => g.append(svg('rect', { x: p.r[0], y: p.r[1], width: p.r[2] - p.r[0], height: p.r[3] - p.r[1], fill: p.net ? netColor(p.net) : 'var(--pad)', 'fill-opacity': 0.85 * dim(p.net), stroke: 'var(--surface)', 'stroke-width': 0.05 }))));
+      if (S.pads) data.components.forEach((c) => c.pads.forEach((p) => g.append(svg('rect', { x: p.r[0], y: p.r[1], width: p.r[2] - p.r[0], height: p.r[3] - p.r[1], fill: p.net ? netColor(p.net) : 'var(--pad)', 'fill-opacity': 0.85 * Math.min(dim(p.net), hi ? 1 : cdim(c.ref)), stroke: SR.has(c.ref) ? 'var(--accent)' : 'var(--surface)', 'stroke-width': SR.has(c.ref) ? 0.18 : 0.05 }, svg('title', {}, `${c.ref}.${p.n} · ${p.net || 'sem rede'} · ${c.fp}`)))));
+      data.components.forEach((c) => { if (SR.has(c.ref)) g.append(svg('rect', { x: c.court[0], y: c.court[1], width: c.court[2] - c.court[0], height: c.court[3] - c.court[1], fill: 'var(--accent)', 'fill-opacity': 0.08, stroke: 'var(--accent)', 'stroke-width': 0.25, 'pointer-events': 'none' })); });
       if (S.vias) data.vias.forEach((v) => { g.append(svg('circle', { cx: v.at[0], cy: v.at[1], r: v.dia / 2, fill: 'var(--surface)', stroke: 'var(--text)', 'stroke-width': 0.08, opacity: dim(v.net) }), svg('circle', { cx: v.at[0], cy: v.at[1], r: v.drill / 2, fill: 'var(--text)', opacity: dim(v.net) })); });
       if (S.refs) data.components.forEach((c) => { const cx = (c.court[0] + c.court[2]) / 2, cy = (c.court[1] + c.court[3]) / 2; const t = svg('text', { x: cx, y: -cy, transform: 'scale(1,-1)', 'text-anchor': 'middle', 'font-size': 1.4, fill: 'var(--text)', 'paint-order': 'stroke', stroke: 'var(--surface)', 'stroke-width': 0.35 }, c.ref); t.style.fontSize = '1.4px'; g.append(t); });
       const leg = svg('text', { x: 6, y: H - 8, transform: `scale(${w / W} ${hh / H})`, display: 'none' }); sv.append(leg);
@@ -74,11 +83,28 @@ export default {
     sv.addEventListener('wheel', (e) => { if (!sv.__v) return; e.preventDefault(); const v = sv.__v, [cx, cy] = toWorld(e), k = e.deltaY < 0 ? 0.8 : 1.25; vb = { x: cx + (v.x - cx) * k, y: cy + (v.y - cy) * k, w: v.w * k, h: v.h * k }; draw(); }, { passive: false });
     sv.addEventListener('pointerdown', (e) => { if (!sv.__v) return; sv.setPointerCapture(e.pointerId); drag = { p: toWorld(e), v: { ...sv.__v }, cx: e.clientX, cy: e.clientY }; });
     sv.addEventListener('pointermove', (e) => { if (!drag) return; const r = sv.getBoundingClientRect(), dx = ((e.clientX - drag.cx) / r.width) * drag.v.w, dy = ((e.clientY - drag.cy) / r.height) * drag.v.h; vb = { x: drag.v.x - dx, y: drag.v.y + dy, w: drag.v.w, h: drag.v.h }; draw(); });
-    sv.addEventListener('pointerup', () => (drag = null)); sv.addEventListener('dblclick', () => { vb = null; draw(); });
-    const refresh = () => { fillRunOpts(); fillSolOpts(); load(); };
+    sv.addEventListener('pointerup', (e) => {
+      const moved = drag && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) > 4; drag = null;
+      if (moved || !data || !sv.__v) return;
+      const [wx, wy] = toWorld(e); const inR = (r) => wx >= r[0] && wx <= r[2] && wy >= r[1] && wy <= r[3];
+      for (const c of data.components) { const p = c.pads.find((q) => inR(q.r)); if (p) { setSel({ refs: e.shiftKey ? [...state.sel.refs, c.ref] : [c.ref], net: p.net || null }, 'layout'); return; } }
+      const c = data.components.find((k) => inR(k.court));
+      if (c) pickComp(c.ref, e.shiftKey, 'layout'); else setSel({ refs: [], net: null }, 'layout');
+    }); sv.addEventListener('dblclick', () => { vb = null; draw(); });
+    const refresh = () => { fillRunOpts(); fillSolOpts(); load(); fillComps(); };
     let lastN = -1;
     const offs = [state.bus.on('active', () => { if (!cfg.runId) refresh(); }), state.bus.on('runs', () => { fillRunOpts(); const r = state.runs.get(rid()); const n = r?.solutions.length ?? -1; if (n !== lastN) { lastN = n; fillSolOpts(); load(); } else if (!data && r?.initial && r?.info) load(); }),
       state.bus.on('pick', () => { const p = state.pickSolution; if (p && (!cfg.runId || cfg.runId === p.run)) { cfg.runId = p.run; cfg.sol = String(p.i); fillRunOpts(); fillSolOpts(); load(); } })];
+    function fitSel() {
+      if (cfg.follow === false || !data) return;
+      const rs = state.sel.refs, nt = state.sel.net; if (!rs.size && !nt) return;
+      let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+      data.components.forEach((k) => { const hit = rs.has(k.ref); k.pads.forEach((p) => { if (hit || (nt && p.net === nt && !rs.size)) { a = Math.min(a, p.r[0]); b = Math.min(b, p.r[1]); c = Math.max(c, p.r[2]); d = Math.max(d, p.r[3]); } }); });
+      if (!isFinite(a)) return;
+      const v = sv.__v; if (v && a >= v.x && c <= v.x + v.w && b >= v.y && d <= v.y + v.h) return;     // já visível: não mexe no zoom
+      const m = Math.max(14, (c - a) * 0.8, (d - b) * 0.8); vb = { x: a - m, y: b - m, w: c - a + 2 * m, h: d - b + 2 * m };
+    }
+    offs.push(state.bus.on('selection', (src) => { if (src !== 'layout') fitSel(); fillComps(); draw(); }), state.bus.on('draft', () => { if (cfg.sol === 'draft') load(); }));
     refresh();
     return { destroy() { offs.forEach((f) => f()); root.remove(); }, resize: raf(draw) };
   },

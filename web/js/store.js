@@ -15,3 +15,15 @@ export const state = {
   nextColor: 0,
 };
 export const colorVar = (i) => `var(--c${i % PALETTE})`;
+
+// Seleção compartilhada entre Netlist, Esquemático e Layout (seleção cruzada, como o "Cross Select" do Altium/KiCad).
+state.sel = { refs: new Set(), net: null };
+export function setSel(p, src) {
+  state.sel = { refs: new Set(p.refs ?? state.sel.refs), net: p.net === undefined ? state.sel.net : p.net };
+  state.bus.emit('selection', src);
+}
+export function pickComp(ref, additive, src) {
+  const r = new Set(additive ? state.sel.refs : []);
+  if (additive && r.has(ref)) r.delete(ref); else r.add(ref);
+  setSel({ refs: r }, src);
+}

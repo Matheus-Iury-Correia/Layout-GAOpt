@@ -99,3 +99,5 @@ svg text{fill:var(--muted);font-size:11px;font-family:inherit}
 .hint-box{margin:12px;padding:10px 12px;border:1px dashed var(--border);border-radius:8px;color:var(--muted);font-size:13px;line-height:1.5}
 tr.sel{background:color-mix(in srgb,var(--accent) 14%,transparent)} tbody tr{cursor:default}
 .seg{display:inline-flex;gap:4px}
+.opts-more{position:relative}.opts-more summary{cursor:pointer;font-size:13px;list-style:none;padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface2)}
+.opts-pop{position:absolute;z-index:20;top:100%;left:0;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px;display:grid;gap:4px;box-shadow:0 6px 18px rgba(0,0,0,.2);min-width:130px}

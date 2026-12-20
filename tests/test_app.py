@@ -202,3 +202,17 @@ def test_netlist_edit_preview_and_run(srv):
     sol0 = get(base, f"/api/runs/{r['id']}/solutions/0")
     assert {c["ref"] for c in sol0["components"]} == set(refs)
     assert s["scenario"]["netlist"]["remove"] == ["RP"]
+
+
+def test_netlist_suggest_endpoint(srv):
+    base, _ = srv
+    sc = {"netlist": {"add": [{"ref": "RGS1", "footprint": "R0603", "pins": {"1": "GHQ", "2": "SW"}}]}}
+    s = post(base, "/api/netlist/suggest", {"board": "halfbridge", "scenario": sc})["suggestions"]
+    assert len(s) == 1 and s[0]["add"][0]["pins"] == {"1": "GLQ", "2": "GND"}
+    # aplicar a sugestão e pedir de novo: nada a sugerir; e a edição completa roda no preview
+    sc["netlist"]["add"] += s[0]["add"]
+    assert post(base, "/api/netlist/suggest", {"board": "halfbridge", "scenario": sc})["suggestions"] == []
+    assert post(base, "/api/setup/preview", {"board": "halfbridge", "scenario": sc})["netlist"]["components"]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        post(base, "/api/netlist/suggest", {"board": "halfbridge", "scenario": {"netlist": {"remove": ["ZZ"]}}})
+    assert e.value.code == 400

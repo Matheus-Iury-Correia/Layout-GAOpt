@@ -26,3 +26,10 @@ Transparência total por cenário: valores globais de regra, classes de rede (la
 
 ## Limites conhecidos
 Sem edição manual do layout; DRC mostrado é o próprio do projeto; importação KiCad usa `engine/fenolite_io` (Altium segue não validado); sem autenticação (uso local de um usuário).
+
+## Netlist, esquemático, seleção cruzada e botão mágico
+
+- **Painel "Netlist e esquemático"** (preset de tela com o mesmo nome): aba *Tabela* (religar pinos, travar, remover, adicionar componente, classe de cada rede) e aba *Esquemático* (clique numa rede/peça para destacar; Shift = multisseleção). A edição fica em `scenario.netlist` e é mostrada com o hash antes→depois (`docs/PLANO_DFM_E_NETLIST.md`).
+- **Seleção cruzada**: o que você seleciona na tabela, no esquemático ou no layout fica selecionado nos três; o Layout escurece o resto, destaca as redes da peça e dá zoom quando a seleção não está visível ("seguir seleção"). Clique no layout: pad = peça + rede; área vazia limpa. A lista "Componente" do Layout seleciona por nome.
+- **Layout → Solução → "Rascunho (netlist editada)"**: mostra a placa com as suas edições antes de otimizar.
+- **✨ Completar simetria**: após cada edição o botão mostra quantas simetrias parecem faltar (ex.: resistor gate‑fonte só no gate de cima; diodo de turn‑off só num lado). Abra, marque e aplique; nada muda sem clique. API: `POST /api/netlist/suggest`. Limites: só propõe quando acha componentes gêmeos com vizinhança de sinal equivalente; redes de sinal sem correspondente não geram sugestão.
