@@ -1,0 +1,32 @@
+id: T-012
+title: "Reavaliando e encerrando T-008"
+tier: simple
+depends_on: [T-008, T-010, T-011]
+goal: "Revalidar os critérios de T-008 sem acessar credenciais e registrar seu encerramento com evidências."
+memory_refs: [ADR-001, ADR-002, ADR-003, ADR-007, GLOSSARIO, docs/MEMORIA]
+files_allowed:
+  - tasks/T-012.yaml
+  - memory/atas/T-008.md
+  - memory/atas/T-012.md
+  - memory/DECISOES.md
+  - .agent_state/breaker.json
+  - .agent_state/last_failure.txt
+forbidden:
+  - .env
+  - tools/dev_dashboard.py
+signatures: []
+spec:
+  - "Revalidar os critérios de T-008 usando somente metadados do Git e conteúdo versionado; nunca ler, imprimir ou transmitir .env."
+  - "Confirmar que .env é ignorado e não está no índice do Git."
+  - "Executar verify de T-008 em worktree limpa, sem artefatos fora do contrato contaminarem o teste de escopo."
+  - "Só após VERIFY PASS, usar handoff e record pass do breaker para encerrar T-008; preservar o histórico de escalonamento."
+  - "Registrar evidências nas atas T-008 e T-012 e em DECISOES.md; não iniciar integrações LangChain."
+acceptance_commands:
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "A ata de T-008 informa a reavaliação no nível 1, evidências de .env sem acessar seu conteúdo, resultado do verify e limitações."
+  - "T-008 deve terminar como passed no breaker; T-012 deve terminar como passed; o dashboard não deve ser editado."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 20000
