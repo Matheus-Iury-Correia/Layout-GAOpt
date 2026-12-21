@@ -57,7 +57,8 @@ Ferramenta **local, em Python**, que reduz a **área total de uma PCB** reposici
 5b. PASS -> python tools/breaker.py record T-xxx --status pass
         - escreva memory/atas/T-xxx.md (template em memory/atas/README.md)
         - git add -A && git commit -m "T-xxx: <resumo curto>"
-6. python tools/memoria.py gravar T-xxx   (obrigatório em PASS e em escalonamento; depois do commit, para a página apontar o commit)
+6. python tools/memoria.py gravar T-xxx     (obrigatório em PASS e em escalonamento; depois do commit)
+   python tools/memoria.py episodio T-xxx   (obrigatório na mesma situação; registra o evento episódico, ADR-010)
 7. NÃO faça merge em main. Merge em develop só pelo portão (docs/COMO_INICIAR_NO_FREEBUFF.md, seção 6).
 ```
 

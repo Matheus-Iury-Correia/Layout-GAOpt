@@ -1,0 +1,55 @@
+id: T-019
+title: "Registro episódico padronizado via POST /hook/batch"
+tier: standard
+depends_on: [T-018]
+goal: "Documentar o formato real do POST /hook/batch do ai-memory e fazer de cada tarefa concluída um evento episódico gravado por tools/memoria.py episodio T-xxx, com fila local quando o servidor estiver fora."
+memory_refs: [ADR-007, ADR-009, GLOSSARIO]
+files_allowed:
+  - tools/memoria.py
+  - tests/test_memoria.py
+  - AGENTS.md
+  - docs/MEMORIA.md
+  - memory/atas/README.md
+  - memory/adr/ADR-010-registro-episodico-hook-batch.md
+  - tasks/T-019.yaml
+  - memory/atas/T-019.md
+forbidden:
+  - engine/*
+  - app/*
+  - engine/__init__.py
+  - .gitignore
+  - memory/adr/ADR-001-escopo-e-premissas.md
+  - memory/adr/ADR-002-agentes-e-escalonamento.md
+  - memory/adr/ADR-003-modelo-canonico.md
+  - memory/adr/ADR-004-regras-e-exploracao.md
+  - memory/adr/ADR-005-sementes-e-nichos.md
+  - memory/adr/ADR-006-registro-de-decisoes-e-cache.md
+  - memory/adr/ADR-007-langgraph-ai-memory.md
+  - memory/adr/ADR-008-provedor-gemini.md
+  - memory/adr/ADR-009-gravacao-obrigatoria-ai-memory.md
+signatures:
+  - "def build_episode(task_id: str, root: Path, project: str, workspace: str, session_id: str) -> dict"
+  - "def send_batch(items: list, base_url: str, token: str) -> tuple[bool, str]"
+  - "def read_token(data_dir: Path | None = None) -> str"
+spec:
+  - "POST /hook/batch recebe uma lista JSON. Cada item tem url e body: url = <servidor>/hook?event=stop&agent=other&session_id=<sessão>&workspace=<ws>&project=<projeto>; body = string JSON do evento."
+  - "Sem session_id na URL o servidor descarta o item (dropped_invalid). Sem workspace/project na URL o evento cai no projeto scratch, não no do repositório."
+  - "Resposta de sucesso: outcome stored. Qualquer outro outcome é PENDENTE (exit 3) e vai para a fila local."
+  - "python tools/memoria.py episodio T-xxx monta o evento a partir do contrato, da ata e do commit, aplica a checagem de segredo e envia."
+  - "A sessão é task-T-xxx; o body traz hook_event_name Stop, task_id, resultado (linha Resultado da ata), objetivo e commit."
+  - "O token é lido de <data_dir>/auth-token (AI_MEMORY_DATA_DIR ou pasta padrão) e nunca é impresso nem gravado em arquivo do repositório."
+  - "reenviar passa a tratar itens de página e de episódio da fila; itens antigos sem tipo são tratados como página."
+  - "AGENTS.md passo 6 passa a exigir gravar e episodio nas tarefas concluídas ou escalonadas."
+  - "ADR-010 substitui o D-007 do ADR-009 e fixa o formato documentado; ADR-009 não é editado."
+  - "docs/MEMORIA.md descreve o formato do batch e o que é recuperável pela busca e pelo briefing."
+acceptance_commands:
+  - python -m pytest tests/test_memoria.py -q
+  - python -m ruff check .
+acceptance_notes:
+  - "Os testes usam um servidor HTTP local de mentira; nenhum teste fala com o ai-memory real."
+  - "Revisor confere que o token não aparece em saída, arquivo ou payload."
+  - "Gate: python tools/verify.py --task T-019 --base develop deve dar PASS."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 30000
