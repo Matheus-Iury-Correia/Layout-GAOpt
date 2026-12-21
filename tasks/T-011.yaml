@@ -1,0 +1,31 @@
+id: T-011
+title: "Explorando recursos e saúde do ai-memory"
+tier: standard
+depends_on: [T-010]
+goal: "Inventariar os recursos oficiais do ai-memory e verificar cada componente disponível isoladamente, antes de integrar sistemas."
+memory_refs: [ADR-001, ADR-002, ADR-003, ADR-007, GLOSSARIO, docs/MEMORIA]
+files_allowed:
+  - tasks/T-011.yaml
+  - memory/DECISOES.md
+  - memory/atas/T-011.md
+forbidden:
+  - .env
+  - pyproject.toml
+  - engine/*
+  - .agent_state/*
+signatures: []
+spec:
+  - "Inventariar os recursos do ai-memory usando documentação oficial atual e identificar quais podem ser validados individualmente."
+  - "Verificar separadamente disponibilidade do binário/serviço, HTTP/MCP, recursos de memória documentados, dependências Python e estado/checkpoint SQLite, sem presumir que um componente funcional implica outro."
+  - "Registrar cada recurso/componente como PASS, FAIL, BLOCKED, NOT_INSTALLED ou NOT_TESTED, com evidência e limites explícitos."
+  - "Não instalar software, alterar configurações, integrar componentes, invocar LLMs ou ler/imprimir/transmitir credenciais de .env."
+  - "Para recursos de escrita do ai-memory, usar apenas dados temporários identificáveis desta tarefa; excluir somente registros exatos criados pela tarefa quando houver API oficial de exclusão precisa; caso contrário, preservar e reportar os identificadores."
+  - "Limitar conexões de teste a serviços locais e endpoints oficiais explicitamente configurados; não varrer rede nem modificar o produto PCB."
+acceptance_commands:
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "A ata enumera o inventário oficial, testes individuais executados e evidências; ausência de instalação ou credencial protegida deve ser reportada como bloqueio, nunca como sucesso."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 20000
