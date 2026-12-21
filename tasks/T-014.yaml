@@ -1,0 +1,36 @@
+id: T-014
+title: "Registrando o provedor Gemini no lugar do provedor Claude"
+tier: standard
+depends_on: [T-013]
+goal: "Atualizar a arquitetura de agentes para usar a API Gemini (langchain-google-genai) com a chave GOOGLE_API_KEY e o modelo configurável GEMINI_MODEL, sem editar o ADR-007 aceito."
+memory_refs: [ADR-007, ADR-002, docs/MEMORIA, DECISOES, AGENTS.md]
+files_allowed:
+  - memory/adr/ADR-008-provedor-gemini.md
+  - tasks/T-014.yaml
+  - memory/atas/T-014.md
+  - memory/DECISOES.md
+forbidden:
+  - engine/*
+  - app/*
+  - web/*
+  - pyproject.toml
+  - .env
+  - memory/adr/ADR-007-langgraph-ai-memory.md
+signatures: []
+spec:
+  - "Criar memory/adr/ADR-008-provedor-gemini.md que substitui apenas o provedor de LLM da D-009 do ADR-007: usar langchain-google-genai com ChatGoogleGenerativeAI, credencial local em .env sob GOOGLE_API_KEY (aceitar GEMINI_API_KEY como alternativa) e modelo configurável em GEMINI_MODEL com padrão gemini-flash-latest."
+  - "Registrar que a chave é lida pelo agente em tempo de execução, nunca versionada, nunca impressa em log, saída de teste ou ata, e que .env continua ignorado."
+  - "Registrar que o modelo gemini-2.5-flash não está disponível na conta atual (404 na API) e que gemini-flash-latest respondeu generateContent com sucesso; o nome do modelo fica fora do código."
+  - "Registrar que langchain-google-genai entra no extra opcional de desenvolvimento do pyproject.toml (tarefa seguinte), e que langchain-anthropic não é dependência deste projeto."
+  - "Manter integralmente as demais decisões do ADR-007 (LangGraph, ai-memory, três memórias, checkpoint SQLite em .agent_state/, limite de 3500 tokens) e não alterar o ADR-007 nem engine/."
+  - "Anexar ao ADR-008 a evidência de validação da API (listagem de modelos e resposta OK) sem expor a chave."
+  - "Registrar a decisão em memory/DECISOES.md (M-04) e a ata em memory/atas/T-014.md."
+acceptance_commands:
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "Revisão humana: ADR-008 precisa citar explicitamente que substitui a D-009 e que o ADR-007 permanece aceito no restante."
+  - "Nenhum arquivo .env, chave ou token pode aparecer no diff."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 20000
