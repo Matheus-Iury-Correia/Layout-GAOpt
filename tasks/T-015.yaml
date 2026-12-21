@@ -1,0 +1,34 @@
+id: T-015
+title: "Separando as dependências de agentes em extra de desenvolvimento"
+tier: standard
+depends_on: [T-014]
+goal: "Declarar LangChain, LangGraph, conector Gemini e adaptadores MCP em um extra opcional de desenvolvimento, mantendo numpy como única dependência de execução do PCB."
+memory_refs: [ADR-007, ADR-008, docs/MEMORIA, DECISOES, AGENTS.md]
+files_allowed:
+  - pyproject.toml
+  - tests/test_dev_extras.py
+  - tasks/T-015.yaml
+  - memory/atas/T-015.md
+  - memory/DECISOES.md
+forbidden:
+  - engine/*
+  - app/*
+  - web/*
+  - .env
+  - .agent_state/*
+signatures: []
+spec:
+  - "Adicionar em [project.optional-dependencies] do pyproject.toml o grupo dev-agents com langchain, langgraph, langchain-google-genai, langchain-mcp-adapters, langgraph-checkpoint-sqlite e python-dotenv, com versões mínimas compatíveis com o Python 3.10+."
+  - "Manter [project].dependencies com apenas numpy; pytest e ruff continuam no grupo dev."
+  - "Criar tests/test_dev_extras.py usando apenas tomllib (stdlib) para verificar: dependência de execução só com numpy; grupo dev-agents contém os seis pacotes; langchain-anthropic ausente; groups dev e dev-agents separados."
+  - "Não instalar pacotes nem alterar engine/, app/, web/ ou RESULT_COMPAT."
+  - "Confirmar que pip install -e . (sem extras) continua suficiente para o produto e registrar em memory/DECISOES.md (M-05) e na ata."
+acceptance_commands:
+  - python -m pytest tests/test_dev_extras.py -q
+  - python tools/verify.py
+acceptance_notes:
+  - "Revisão humana: o arquivo pyproject.toml deve continuar permitindo pip install -e .[dev] sem baixar os pacotes de agentes."
+budget:
+  max_attempts: 2
+  max_minutes: 30
+  max_tokens: 20000

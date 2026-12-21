@@ -1,0 +1,42 @@
+id: T-013
+title: "Registrando o painel de desenvolvimento com testes"
+tier: standard
+depends_on: [T-012]
+goal: "Versionar o painel local de desenvolvimento (somente biblioteca padrão) e protegê-lo com testes automatizados, sem tocar no produto."
+memory_refs: [ADR-001, ADR-007, AGENTS.md, docs/MEMORIA]
+files_allowed:
+  - tools/dev_dashboard.py
+  - dev.cmd
+  - tests/test_dev_dashboard.py
+  - tasks/T-013.yaml
+  - memory/atas/T-013.md
+  - memory/DECISOES.md
+forbidden:
+  - engine/*
+  - app/*
+  - web/*
+  - pyproject.toml
+  - .env
+  - .agent_state/*
+signatures:
+  - "def status_payload() -> dict"
+  - "def looks_placeholder(value: str) -> bool"
+  - "def action_gemini() -> dict"
+  - "def action_mcp() -> dict"
+spec:
+  - "O painel deve usar apenas a biblioteca padrão do Python 3.10+ e escutar somente em 127.0.0.1 (porta padrao 8766)."
+  - "A raiz do repositório deve ser detectada tanto com o script na raiz quanto em tools/ (pela presença de AGENTS.md ou pyproject.toml)."
+  - "Nunca retornar valor de chave ou token em /api/status, nas ações ou nos logs; read_env_file expõe apenas nomes."
+  - "looks_placeholder deve rejeitar valores vazios, textos de exemplo e valores com menos de 16 caracteres, sem rejeitar chave real com cara de chave."
+  - "status_payload deve devolver a lista de cartões com status ok, warn ou fail e resumo com contagem de falhas e avisos, sem lançar exceção mesmo sem ai-memory, .env ou dependências de agentes."
+  - "ruff check . deve ficar sem avisos incluindo tools/dev_dashboard.py; os testes novos passam junto com a suíte completa."
+acceptance_commands:
+  - python -m pytest tests/test_dev_dashboard.py -q
+  - python tools/verify.py
+acceptance_notes:
+  - "Os testes não podem chamar a API Gemini real nem depender de ai-memory instalado; usar monkeypatch ou valores sintéticos."
+  - "Revisão humana: dev.cmd deve apenas chamar o Python do .venv (ou python global) em tools/dev_dashboard.py."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 30000
