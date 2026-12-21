@@ -8,6 +8,10 @@ A memória de agentes é separada em três tipos. A IA fica restrita ao tooling 
 | **Episódica** | Eventos, traces e resultados de execuções anteriores | Banco gerido pelo `ai-memory`, recebido pela API pública `POST /hook/batch`; nunca gravar diretamente no banco interno |
 | **Procedural** | Regras de execução, ferramentas e fluxos de trabalho | Arquivos versionados, principalmente `AGENTS.md`, contratos `tasks/` e documentação; não são sobrescritos por episódios ou saídas de agentes |
 
+## Gravação ao finalizar tarefa (ADR-009)
+
+Todo agente, ao terminar uma tarefa (PASS ou escalonamento), grava a ata com `python tools/memoria.py gravar T-xxx`, depois do commit. A página vai para `tarefas/T-xxx.md` (tier semantic). Se o servidor estiver fora do ar, o item fica em `.agent_state/memoria_pendente.jsonl` e `python tools/memoria.py reenviar` o envia depois. Segredos são recusados antes do envio. Ver `tools/memoria.py status` para checar o servidor.
+
 ## Estado e captura
 
 - O `ai-memory` mantém o armazenamento, a recuperação e a consolidação das memórias OKF.

@@ -1,0 +1,53 @@
+id: T-018
+title: "Gravação obrigatória no ai-memory ao finalizar cada tarefa"
+tier: standard
+depends_on: [T-010, T-013, T-014, T-015]
+goal: "Todo agente, ao finalizar uma tarefa (PASS ou escalonamento), grava a ata resumida no ai-memory com uma única ferramenta, sem perder a gravação quando o servidor estiver fora do ar."
+memory_refs: [ADR-006, ADR-007, GLOSSARIO]
+files_allowed:
+  - tools/memoria.py
+  - tests/test_memoria.py
+  - AGENTS.md
+  - docs/MEMORIA.md
+  - memory/atas/README.md
+  - memory/adr/ADR-009-gravacao-obrigatoria-ai-memory.md
+  - tasks/T-018.yaml
+  - memory/atas/T-018.md
+forbidden:
+  - engine/*
+  - app/*
+  - engine/__init__.py
+  - .gitignore
+  - memory/adr/ADR-001-escopo-e-premissas.md
+  - memory/adr/ADR-002-agentes-e-escalonamento.md
+  - memory/adr/ADR-003-modelo-canonico.md
+  - memory/adr/ADR-004-regras-e-exploracao.md
+  - memory/adr/ADR-005-sementes-e-nichos.md
+  - memory/adr/ADR-006-registro-de-decisoes-e-cache.md
+  - memory/adr/ADR-007-langgraph-ai-memory.md
+  - memory/adr/ADR-008-provedor-gemini.md
+signatures:
+  - "def build_payload(task_id: str, root: Path, project: str, workspace: str) -> dict"
+  - "def send(payload: dict, binary: str | None = None) -> tuple[bool, str]"
+  - "def queue_pending(payload: dict, state: Path) -> Path"
+spec:
+  - "python tools/memoria.py gravar T-xxx grava a página tarefas/T-xxx.md (tier semantic) com título, objetivo do contrato, commit mais recente com o id, e o conteúdo da ata."
+  - "Exige a ata memory/atas/T-xxx.md; sem ela, sai com código 2 e não grava."
+  - "Recusa o payload se houver padrão de segredo (chave de API, token, senha com valor) e sai com código 4 sem enviar."
+  - "Se o ai-memory estiver indisponível, grava o payload em .agent_state/memoria_pendente.jsonl, imprime PENDENTE e sai com código 3."
+  - "python tools/memoria.py reenviar tenta de novo os itens pendentes e mantém os que falharem."
+  - "python tools/memoria.py status informa se o binário e o servidor respondem."
+  - "Projeto padrão derivado do remoto git (owner-repo em minúsculas); workspace padrão default; ambos sobrescritos por --project e --workspace."
+  - "A gravação é idempotente: o mesmo T-xxx sobrescreve a mesma página."
+  - "O AGENTS.md passa a exigir a gravação no passo 5a (escalonamento) e no 5b (PASS), e a resposta final informa o status da gravação."
+  - "ADR-009 registra a decisão de tornar a gravação obrigatória, sem alterar nenhum ADR anterior."
+acceptance_commands:
+  - python -m pytest tests/test_memoria.py -q
+  - python -m ruff check .
+acceptance_notes:
+  - "Revisor confere que a ferramenta não grava nada além da ata, do contrato e do commit, e que nenhum segredo entra no payload."
+  - "Gate: python tools/verify.py --task T-018 --base develop deve dar PASS."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 30000
