@@ -41,6 +41,7 @@ Ferramenta **local, em Python**, que reduz a **área total de uma PCB** reposici
 - **Procedural:** regras e fluxos de execução versionados em `AGENTS.md`, `tasks/` e documentação são a fonte de verdade; episódios não os sobrescrevem.
 - Não incluir histórico bruto ou traces completos no prompt do agente operário. Injetar apenas resumo consolidado e até 5 snippets relevantes, com teto rígido de 3500 tokens para o bloco de memória; reduzir o resumo antes de descartar snippets.
 - Checkpoints retomáveis do LangGraph ficam em SQLite local dentro de `.agent_state/`, separados do banco do `ai-memory`.
+- **Gravação obrigatória (ADR-009):** ao finalizar uma tarefa, PASS ou escalonamento, grave a ata com `python tools/memoria.py gravar T-xxx`. Só essa ferramenta grava: nunca chame o `ai-memory` à mão para isso, e nunca grave segredo, `.env` ou traces brutos. Se a ferramenta imprimir `PENDENTE`, a página ficou na fila local (`.agent_state/memoria_pendente.jsonl`); informe isso na resposta final e rode `python tools/memoria.py reenviar` quando o servidor voltar.
 - Estas regras se aplicam somente ao tooling de desenvolvimento; IA não entra no motor nem na interface do produto PCB.
 
 ## Fluxo de uma tarefa
@@ -52,22 +53,24 @@ Ferramenta **local, em Python**, que reduz a **área total de uma PCB** reposici
 4. python tools/verify.py --task T-xxx
 5a. FAIL -> python tools/breaker.py record T-xxx --status fail
         - imprimiu "RETRY"     -> corrija e volte ao passo 4
-        - imprimiu "ESCALATE"  -> PARE. Siga "Escalonamento" abaixo.
+        - imprimiu "ESCALATE"  -> escreva a ata com "Resultado: escalada", rode o passo 6 e PARE. Siga "Escalonamento" abaixo.
 5b. PASS -> python tools/breaker.py record T-xxx --status pass
         - escreva memory/atas/T-xxx.md (template em memory/atas/README.md)
         - git add -A && git commit -m "T-xxx: <resumo curto>"
-6. NÃO faça merge em main. Merge em develop só pelo portão (docs/COMO_INICIAR_NO_FREEBUFF.md, seção 6).
+6. python tools/memoria.py gravar T-xxx   (obrigatório em PASS e em escalonamento; depois do commit, para a página apontar o commit)
+7. NÃO faça merge em main. Merge em develop só pelo portão (docs/COMO_INICIAR_NO_FREEBUFF.md, seção 6).
 ```
 
 ## O que devolver ao terminar (resposta curta)
 
 - `git diff --stat` e o resultado de `verify` (as últimas linhas bastam);
+- status da gravação no ai-memory: `gravado`, `PENDENTE` (fila local) ou `não aplicável` (só se a tarefa não chegou ao passo 6);
 - uma nota de **no máximo 3 linhas**: o que foi feito, o que ficou de fora, qualquer dúvida;
 - **não** cole arquivos inteiros na resposta e **não** recapitule os passos.
 
 ## Escalonamento
 
-Pare e peça ajuda quando: o `breaker` imprimir `ESCALATE`; o contrato for ambíguo ou contraditório; for preciso tocar arquivo fora de `files_allowed`; ou você perceber que está tentando a mesma correção pela terceira vez. Ao escalar, entregue: o contrato, as últimas ~40 linhas do erro (`.agent_state/last_failure.txt`), `git diff --stat` e **3 linhas** do que já foi tentado. Nada além disso.
+Pare e peça ajuda quando: o `breaker` imprimir `ESCALATE`; o contrato for ambíguo ou contraditório; for preciso tocar arquivo fora de `files_allowed`; ou você perceber que está tentando a mesma correção pela terceira vez. Ao escalar, entregue: o contrato, as últimas ~40 linhas do erro (`.agent_state/last_failure.txt`), `git diff --stat` e **3 linhas** do que já foi tentado. A ata com `Resultado: escalada` e a gravação no ai-memory (passo 6) também fazem parte da entrega. Nada além disso.
 
 ## Quando estiver em dúvida
 
