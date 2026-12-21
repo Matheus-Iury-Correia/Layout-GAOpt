@@ -2,20 +2,31 @@
 """Verificador do repositório. Saída CURTA, pensada para economizar tokens de agentes.
 
 Uso:
-    python tools/verify.py                       # lint + suíte completa
+    python tools/verify.py                       # lint + suíte completa (em blocos paralelos)
     python tools/verify.py --task T-001          # + escopo do contrato + comandos de aceitação
     python tools/verify.py --task T-001 --quick  # sem a suíte completa
+    python tools/verify.py --jobs 1              # suíte em sequência (mesma cobertura)
+    python tools/verify.py --fail-fast           # para na primeira etapa falha e não roda a suíte
     python tools/verify.py --max-lines 60        # mais detalhe nas falhas
 
 Saída final: "VERIFY: PASS" (exit 0) ou "VERIFY: FAIL" (exit 1).
 A saída completa da última falha fica em .agent_state/last_failure.txt (usada pelo breaker).
+
+Notas:
+- A suíte é dividida em blocos (`suite_shards`) rodados em processos separados. O bloco "resto"
+  pega todo arquivo de teste novo, então nada deixa de rodar por esquecimento.
+- Comandos de aceitação que apontam só para `tests/` (ou o próprio ruff) já estão cobertos pela
+  suíte/lint completos e não são executados de novo.
 """
 from __future__ import annotations
 
 import argparse
+import re
 import shlex
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -23,6 +34,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import ROOT, load_task, state_dir, tail  # noqa: E402
 
 ALWAYS_ALLOWED = ("memory/atas/*", "memory/ESCALONAMENTOS.md")
+
+# Blocos da suíte: os testes mais longos ficam isolados para o paralelismo ser equilibrado.
+# Medido com 16 CPUs: ~335 s em série; com estes blocos o tempo de parede cai para a duração do maior.
+BIG_CASE = "tests/test_cases.py::test_case[nl-inversor-remove-fase]"
+HEAVY_FILES = ("tests/test_cases.py", "tests/test_app.py", "tests/test_engine.py", "tests/test_diag.py")
+RUFF_CMD = ["python", "-m", "ruff", "check", "."]
 
 
 def run(cmd: list[str], timeout: int = 900) -> tuple[int, str]:
@@ -73,7 +90,8 @@ def changed_files(base: str) -> tuple[list[str] | None, str]:
     for c in cmds:
         code, out = run(c, 60)
         if code == 0:
-            names.update(x.strip() for x in out.splitlines() if x.strip())
+            # `run` mistura stderr; avisos do git (ex.: "warning: LF will be replaced by CRLF") não são arquivos
+            names.update(x.strip() for x in out.splitlines() if x.strip() and not x.startswith("warning:"))
     return sorted(names), ("base=" + base if has_base == 0 else "sem branch base; só working tree")
 
 
@@ -104,22 +122,93 @@ def acceptance_cmd(entry: str) -> list[str] | None:
     return None
 
 
+def covered_by_stage(entry: str, suite_will_run: bool, lint_ran: bool) -> str | None:
+    """Motivo pelo qual o comando de aceitação já é garantido por outra etapa, ou None.
+
+    - `python -m ruff check .` é idêntico ao lint: roda uma vez só.
+    - `pytest <caminhos em tests/>` é um subconjunto da suíte completa: se a suíte roda, não repete.
+    """
+    parts = shlex.split(entry)
+    if lint_ran and parts == RUFF_CMD:
+        return "coberta pelo lint"
+    if suite_will_run and parts and parts[0] == "pytest":
+        paths = [t for t in parts[1:] if not t.startswith("-") and (t.endswith(".py") or "/" in t or t == "tests")]
+        if paths and all(p.startswith("tests") for p in paths):
+            return "coberta pela suíte completa"
+    return None
+
+
+def suite_shards() -> list[list[str]]:
+    """Argumentos de pytest de cada bloco. Juntos cobrem `tests/` sem sobreposição relevante."""
+    return [
+        [BIG_CASE],
+        ["tests/test_cases.py", f"--deselect={BIG_CASE}"],
+        ["tests/test_app.py"],
+        ["tests/test_engine.py", "tests/test_diag.py"],
+        ["tests", *[f"--ignore={f}" for f in HEAVY_FILES]],  # resto: qualquer arquivo novo cai aqui
+    ]
+
+
+def run_suite(jobs: int, fail_fast: bool, max_lines: int) -> tuple[bool, str, list[str]]:
+    """Roda os blocos da suíte (até `jobs` ao mesmo tempo). Devolve (ok, mensagem, falhas)."""
+    shards = suite_shards()
+    cmds = [[sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *(["-x"] if fail_fast else []), *s]
+            for s in shards]
+    t0 = time.time()
+    with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
+        outs = list(ex.map(lambda c: run(c), cmds))
+    wall = time.time() - t0
+
+    raw: list[str] = []
+    passed = 0
+    failed_shards: list[int] = []
+    for i, (code, out) in enumerate(outs):
+        if code != 0:
+            failed_shards.append(i)
+            raw.append(f"== suíte, bloco {i + 1}/{len(shards)} ({' '.join(shards[i])}) ==\n" + out)
+            continue
+        m = re.findall(r"(\d+) passed", out)
+        passed += int(m[-1]) if m else 0
+
+    if not failed_shards:
+        return True, f"suíte completa ({len(shards)} blocos, {wall:.0f}s): {passed} passed", []
+
+    print(f"[FAIL] suíte completa ({len(failed_shards)}/{len(shards)} bloco(s) com falha)")
+    for i in failed_shards:
+        code, out = outs[i]
+        if "No module named pytest" in out:
+            print("   pytest não instalado (pip install -e .[dev])")
+            break
+        if code == 5:
+            print(f"   bloco {i + 1}: nenhum teste coletado")
+            continue
+        print(f"   bloco {i + 1}: {' '.join(shards[i])}")
+        print(summarize_pytest(out, max_lines))
+    return False, "suíte completa", raw
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--task", help="ID do contrato, ex.: T-001")
     ap.add_argument("--base", default="develop", help="branch base para checar escopo")
     ap.add_argument("--quick", action="store_true", help="não roda a suíte completa")
+    ap.add_argument("--jobs", type=int, default=len(suite_shards()),
+                    help="blocos da suíte em paralelo (1 = em sequência)")
+    ap.add_argument("--fail-fast", action="store_true",
+                    help="para na primeira falha (pytest -x) e não roda a suíte se uma etapa anterior falhou")
     ap.add_argument("--max-lines", type=int, default=40)
     args = ap.parse_args()
 
     results: list[tuple[bool, str]] = []
     raw_failures: list[str] = []
+    suite_will_run = not args.quick
 
     print(f"== verify {args.task or '(repositório)'} ==")
 
     # 1. lint
     code, out = run([sys.executable, "-m", "ruff", "--version"], 30)
-    if code == 0:
+    lint_ran = code == 0
+    if lint_ran:
         code, out = run([sys.executable, "-m", "ruff", "check", "."], 300)
         ok = code == 0
         results.append((ok, "lint (ruff)"))
@@ -143,6 +232,14 @@ def main() -> int:
             raw_failures.append("== escopo ==\n" + msg + "\n" + detail)
 
         for entry in task["acceptance_commands"]:
+            if args.fail_fast and any(not r[0] for r in results):
+                print(f"[skip] aceitação: {entry} (--fail-fast)")
+                continue
+            why = covered_by_stage(str(entry), suite_will_run, lint_ran)
+            if why:
+                results.append((True, f"aceitação: {entry}"))
+                print(f"[ ok ] aceitação: {entry} ({why})")
+                continue
             cmd = acceptance_cmd(str(entry))
             if cmd is None:
                 results.append((False, "aceitação"))
@@ -160,25 +257,14 @@ def main() -> int:
                 raw_failures.append(f"== aceitação: {entry} ==\n" + out)
 
     # 3. suíte completa
-    if not args.quick:
-        code, out = run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"])
-        if "No module named pytest" in out:
-            ok = False
-            msg = "pytest não instalado (pip install -e .[dev])"
-        elif code == 5:
-            ok = False
-            msg = "nenhum teste coletado"
-        else:
-            ok = code == 0
-            msg = "suíte completa"
+    if suite_will_run and args.fail_fast and any(not r[0] for r in results):
+        print("[skip] suíte completa (--fail-fast: etapa anterior falhou)")
+    elif suite_will_run:
+        ok, msg, raw = run_suite(args.jobs, args.fail_fast, args.max_lines)
         results.append((ok, msg))
         if ok:
-            final = next((ln for ln in reversed(out.splitlines()) if "passed" in ln), "")
-            print(f"[ ok ] {msg}: {final.strip('= ').strip()}")
-        else:
-            print(f"[FAIL] {msg}")
-            print(summarize_pytest(out, args.max_lines))
-            raw_failures.append("== suíte completa ==\n" + out)
+            print(f"[ ok ] {msg}")
+        raw_failures.extend(raw)
 
     failed = [r for r in results if not r[0]]
     sd = state_dir()

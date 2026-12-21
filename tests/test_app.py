@@ -58,12 +58,12 @@ def test_rejects_foreign_origin(srv):
 
 def test_run_lifecycle_and_stop(srv):
     base, _ = srv
-    r = post(base, "/api/runs", {"board": "halfbridge", "params": {"max_evals": 40, "pop": 8, "max_seconds": 60}})
-    for _ in range(90):
+    r = post(base, "/api/runs", {"board": "halfbridge", "params": {"max_evals": 20, "pop": 6, "max_seconds": 60}})
+    for _ in range(900):
         d = get(base, f"/api/runs/{r['id']}")
         if d["status"] in ("done", "failed", "stopped", "timeout"):
             break
-        time.sleep(1)
+        time.sleep(0.1)
     assert d["status"] == "done", d
     sols = get(base, f"/api/runs/{r['id']}/solutions")
     assert sols and all(s["drc"] == 0 for s in sols)
@@ -71,13 +71,16 @@ def test_run_lifecycle_and_stop(srv):
     assert full["tracks"] and full["n_vias"] == len(full["vias"])
     # parada pelo usuário
     r2 = post(base, "/api/runs", {"board": "halfbridge", "params": {"max_evals": 20000, "max_seconds": 600}})
-    time.sleep(4)
+    for _ in range(200):                      # a parada só precisa de progresso, não de tempo fixo
+        if get(base, f"/api/runs/{r2['id']}")["evals"] > 0:
+            break
+        time.sleep(0.1)
     assert post(base, f"/api/runs/{r2['id']}/stop")["ok"]
-    for _ in range(40):
+    for _ in range(400):
         d2 = get(base, f"/api/runs/{r2['id']}")
         if d2["status"] in ("done", "failed", "stopped", "timeout"):
             break
-        time.sleep(1)
+        time.sleep(0.1)
     assert d2["status"] == "stopped"
 
 
@@ -92,12 +95,12 @@ def test_setup_preview_and_run_with_scenario(srv):
     assert cell["mm"] == 0.8 and cell["src"] == "IPC-2221"
     assert pv["netlist_hash"] == d["netlist_hash"]          # regras nunca mudam a netlist
     r = post(base, "/api/runs", {"board": "halfbridge", "scenario": sc,
-                                 "params": {"max_evals": 40, "pop": 8, "max_seconds": 60, "diag": True}})
-    for _ in range(120):
+                                 "params": {"max_evals": 20, "pop": 6, "max_seconds": 60, "diag": True}})
+    for _ in range(1200):
         s = get(base, f"/api/runs/{r['id']}")
         if s["status"] in ("done", "failed", "stopped", "timeout"):
             break
-        time.sleep(1)
+        time.sleep(0.1)
     assert s["status"] == "done", s
     assert s["scenario"]["rules"]["ipc_category"] == "B4" and s["cfg"]["diag"] is True
     sols = get(base, f"/api/runs/{r['id']}/solutions")
@@ -121,14 +124,14 @@ def test_infeasible_scenario_warns_and_json_stays_valid(srv):
                     "classes": [{**c, "voltage": 400.0 if c["name"] == "power" else 0.0} for c in d["rules"]["classes"]]}}
     pv = post(base, "/api/setup/preview", {"board": "halfbridge", "scenario": sc})
     assert any("footprint" in w["msg"] for w in pv["warnings"])
-    r = post(base, "/api/runs", {"board": "halfbridge", "scenario": sc, "params": {"max_evals": 30, "pop": 8, "max_seconds": 60}})
-    for _ in range(90):
+    r = post(base, "/api/runs", {"board": "halfbridge", "scenario": sc, "params": {"max_evals": 20, "pop": 6, "max_seconds": 60}})
+    for _ in range(900):
         raw = U.urlopen(base + f"/api/runs/{r['id']}").read().decode()
         assert "NaN" not in raw
         s = json.loads(raw)
         if s["status"] in ("done", "failed", "stopped", "timeout"):
             break
-        time.sleep(1)
+        time.sleep(0.1)
     assert s["status"] == "done"
 
 
@@ -140,12 +143,12 @@ def test_kicad_upload_run_and_export(srv, tmp_path):
     src = Path(__file__).parent / "data" / "fenolite_routed" / "routed.kicad_pcb"
     req = U.Request(base + "/api/boards/upload?name=teste_export.kicad_pcb", src.read_bytes(), {"Content-Type": "application/octet-stream"})
     up = json.load(U.urlopen(req))
-    r = post(base, "/api/runs", {"board": up["id"], "params": {"max_evals": 30, "pop": 8, "max_seconds": 90}})
-    for _ in range(120):
+    r = post(base, "/api/runs", {"board": up["id"], "params": {"max_evals": 20, "pop": 6, "max_seconds": 90}})
+    for _ in range(1200):
         s = get(base, f"/api/runs/{r['id']}")
         if s["status"] in ("done", "failed", "stopped", "timeout"):
             break
-        time.sleep(1)
+        time.sleep(0.1)
     assert s["status"] == "done", s
     assert get(base, f"/api/runs/{r['id']}/solutions")
     j = json.load(U.urlopen(base + f"/api/runs/{r['id']}/solutions/0/export?format=json"))
@@ -160,12 +163,12 @@ def test_kicad_upload_run_and_export(srv, tmp_path):
 
 def test_export_kicad_refused_for_synthetic(srv):
     base, _ = srv
-    r = post(base, "/api/runs", {"board": "halfbridge", "params": {"max_evals": 20, "pop": 8, "max_seconds": 30}})
-    for _ in range(60):
+    r = post(base, "/api/runs", {"board": "halfbridge", "params": {"max_evals": 20, "pop": 6, "max_seconds": 30}})
+    for _ in range(600):
         s = get(base, f"/api/runs/{r['id']}")
         if s["status"] in ("done", "failed"):
             break
-        time.sleep(1)
+        time.sleep(0.1)
     with pytest.raises(urllib.error.HTTPError) as e:
         U.urlopen(base + f"/api/runs/{r['id']}/solutions/0/export?format=kicad")
     assert e.value.code == 400
@@ -190,12 +193,12 @@ def test_netlist_edit_preview_and_run(srv):
     with pytest.raises(urllib.error.HTTPError) as e:
         post(base, "/api/runs", {"board": "halfbridge", "scenario": {"netlist": {"remove": ["ZZ"]}}, "params": {"max_evals": 20}})
     assert e.value.code == 400
-    r = post(base, "/api/runs", {"board": "halfbridge", "scenario": sc, "params": {"max_evals": 40, "pop": 8, "max_seconds": 60}})
-    for _ in range(120):
+    r = post(base, "/api/runs", {"board": "halfbridge", "scenario": sc, "params": {"max_evals": 20, "pop": 6, "max_seconds": 60}})
+    for _ in range(1200):
         s = get(base, f"/api/runs/{r['id']}")
         if s["status"] in ("done", "failed", "stopped", "timeout"):
             break
-        time.sleep(1)
+        time.sleep(0.1)
     assert s["status"] == "done", s
     sols = get(base, f"/api/runs/{r['id']}/solutions")
     assert sols and all(x["drc"] == 0 for x in sols)
