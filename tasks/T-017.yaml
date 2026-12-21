@@ -1,0 +1,43 @@
+id: T-017
+title: "Acelerar o verify: suíte em blocos paralelos e sem repetições"
+tier: standard
+depends_on: [T-009]
+goal: "Reduzir o tempo do verify completo sem perder cobertura: suíte em blocos paralelos sem dependências novas, etapas de aceitação que a suíte já cobre não rodam de novo, fail-fast opcional e GA redundante removida dos testes de aplicação e do motor."
+memory_refs: [ADR-006, GLOSSARIO]
+files_allowed:
+  - tools/verify.py
+  - tests/test_app.py
+  - tests/test_engine.py
+  - tasks/T-017.yaml
+  - memory/atas/T-017.md
+forbidden:
+  - engine/*
+  - app/*
+  - tests/test_cases.py
+  - tests/test_diag.py
+  - memory/adr/*
+  - .gitignore
+signatures:
+  - "def suite_shards() -> list[list[str]]"
+  - "def covered_by_stage(entry: str, suite_will_run: bool, lint_ran: bool) -> str | None"
+spec:
+  - "verify.py roda a suíte completa em blocos concorrentes (--jobs, padrão = número de blocos); --jobs 1 roda os mesmos blocos em sequência."
+  - "Os blocos cobrem todo arquivo de tests/: arquivos novos caem no bloco 'resto', então nenhum teste deixa de rodar."
+  - "Comando de aceitação pytest que aponta só para tests/ e comando idêntico ao lint não rodam de novo quando a suíte ou o lint completos já rodam."
+  - "--fail-fast para na primeira falha (pytest -x) e não roda a suíte se uma etapa anterior falhou."
+  - "Testes de aplicação usam o mínimo válido do schema (max_evals 20, pop 6); polls de 0,1 s; a parada espera progresso, não tempo fixo."
+  - "A segunda execução in-process de determinismo em test_ga_end_to_end_invariants sai; o teste entre processos continua cobrindo o caso."
+  - "Mudança de desempenho só: nenhum resultado de GA muda e RESULT_COMPAT não é alterado."
+  - "Aviso do git (linha iniciada por 'warning:') não conta como arquivo alterado no escopo."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_tools_smoke.py -q
+  - python -m pytest tests/test_app.py tests/test_engine.py -q
+acceptance_notes:
+  - "Gate: python tools/verify.py --task T-017 --base develop deve dar PASS, com a suíte completa em blocos."
+  - "Medição registrada na ata: tempo de parede da suíte completa antes (320 s, serial, 126 testes em develop) e depois (blocos paralelos)."
+  - "Revisor confere que nenhum teste foi removido, só a repetição de determinismo e as esperas fixas."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 30000

@@ -131,8 +131,14 @@ def covered_by_stage(entry: str, suite_will_run: bool, lint_ran: bool) -> str | 
     parts = shlex.split(entry)
     if lint_ran and parts == RUFF_CMD:
         return "coberta pelo lint"
-    if suite_will_run and parts and parts[0] == "pytest":
-        paths = [t for t in parts[1:] if not t.startswith("-") and (t.endswith(".py") or "/" in t or t == "tests")]
+    if parts[:3] == ["python", "-m", "pytest"]:
+        pytest_args = parts[3:]
+    elif parts and parts[0] == "pytest":
+        pytest_args = parts[1:]
+    else:
+        return None
+    if suite_will_run:
+        paths = [t for t in pytest_args if not t.startswith("-") and (t.endswith(".py") or "/" in t or t == "tests")]
         if paths and all(p.startswith("tests") for p in paths):
             return "coberta pela suíte completa"
     return None
