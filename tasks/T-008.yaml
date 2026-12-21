@@ -1,0 +1,31 @@
+id: T-008
+title: "Registrando a arquitetura de LangGraph e ai-memory"
+tier: standard
+depends_on: []
+goal: "Proteger o arquivo local de credenciais e registrar a arquitetura aprovada para orquestração de agentes de desenvolvimento."
+memory_refs: [ADR-001, ADR-002, ADR-003, GLOSSARIO, docs/MEMORIA]
+files_allowed:
+  - .gitignore
+  - memory/adr/ADR-007-langgraph-ai-memory.md
+  - tasks/T-008.yaml
+forbidden:
+  - engine/*
+  - app/*
+  - pyproject.toml
+  - .env
+signatures: []
+spec:
+  - "O padrão .env deve ser ignorado pelo Git, sem ler, apagar, mover, imprimir ou versionar o conteúdo do arquivo local."
+  - "O ADR registra ai-memory como serviço Rust externo de memória OKF acessado por MCP, usado somente por ferramentas/agentes de desenvolvimento; não adicionar chamadas de IA ao produto PCB."
+  - "O ADR registra LangGraph como orquestrador hierárquico, ai-memory como memória durável e SQLite local como checkpoint de execução retomável."
+  - "O ADR registra Claude via API com credencial local MINHA_CHAVE_API em .env; o valor da credencial nunca aparece em arquivos versionados, logs ou saída de comandos."
+  - "O ADR registra que modelos do Freebuff só serão integrados depois de existir documentação de CLI/API invocável pelo orquestrador; não inventar um adaptador."
+  - "Nenhum pacote Python novo é instalado ou adicionado ao pyproject.toml nesta tarefa."
+acceptance_commands:
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "Confirmar que git check-ignore reconhece .env e que o arquivo permanece fora do índice."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 20000
