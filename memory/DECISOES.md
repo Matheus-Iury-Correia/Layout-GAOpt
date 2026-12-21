@@ -102,3 +102,8 @@ sem fato novo (coluna "Só reabrir se").
 
 - **U-07** Seleção cruzada compartilhada (`state.sel`: refs + rede) entre Netlist, Esquemático e Layout (modelo do Cross Select do Altium/KiCad): clicar numa peça/rede em qualquer painel destaca nos outros, Layout dá zoom na seleção (se não visível), clique no layout seleciona, lista "Componente" no Layout, opção de solução "Rascunho (netlist editada)".
 - **U-08** "✨ Completar simetria" (`app/magic.py`): acha componentes gêmeos na placa original (Weisfeiler–Lehman, ignora pinos de potência), mapeia redes entre âncora e gêmeo e SUGERE espelhar componentes novos/religados (ex.: RGS no gate de cima → no de baixo; diodo turn-on/off com polaridade; grupos com rede interna). Nunca aplica sozinho; só propõe o que for seguro (redes de sinal sem correspondente → não sugere).
+
+## Tooling de agentes
+| ID | O que | Evidência | Status | Só reabrir se |
+|---|---|---|---|---|
+| M-01 | Memória separada em semântica (OKF), episódica (API pública do `ai-memory`) e procedural (arquivos versionados); checkpoints SQLite e contexto de até 5 snippets, limitado a 3500 tokens | ADR-007; `verify T-010` PASS (103 testes, Ruff, `.env` ignorado) | **ADOTADA** | requisito ou API oficial incompatível |

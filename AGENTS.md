@@ -34,6 +34,15 @@ Ferramenta **local, em Python**, que reduz a **área total de uma PCB** reposici
 - **Ao terminar:** acrescente a linha em `memory/DECISOES.md` (status + evidência). Decisão de projeto → ADR novo.
 - Baterias longas: blocos de ≤ 10 min no primeiro plano (processos em segundo plano morrem com a sessão).
 
+## Memória dos agentes de desenvolvimento
+
+- **Semântica:** decisões, schemas e padrões ficam em páginas OKF do `ai-memory`.
+- **Episódica:** traces e resultados de runs ficam no banco do `ai-memory`, enviados pela API pública; nunca acessar o banco interno diretamente.
+- **Procedural:** regras e fluxos de execução versionados em `AGENTS.md`, `tasks/` e documentação são a fonte de verdade; episódios não os sobrescrevem.
+- Não incluir histórico bruto ou traces completos no prompt do agente operário. Injetar apenas resumo consolidado e até 5 snippets relevantes, com teto rígido de 3500 tokens para o bloco de memória; reduzir o resumo antes de descartar snippets.
+- Checkpoints retomáveis do LangGraph ficam em SQLite local dentro de `.agent_state/`, separados do banco do `ai-memory`.
+- Estas regras se aplicam somente ao tooling de desenvolvimento; IA não entra no motor nem na interface do produto PCB.
+
 ## Fluxo de uma tarefa
 
 ```

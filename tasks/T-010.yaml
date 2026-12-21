@@ -1,0 +1,38 @@
+id: T-010
+title: "Separando memórias e limitando contexto dos agentes"
+tier: standard
+depends_on: [T-008, T-009]
+goal: "Definir a arquitetura semântica, episódica e procedural e um limite verificável de contexto antes de integrar LLMs."
+memory_refs: [ADR-001, ADR-002, ADR-003, ADR-007, GLOSSARIO, docs/MEMORIA]
+files_allowed:
+  - .gitignore
+  - AGENTS.md
+  - docs/MEMORIA.md
+  - memory/adr/ADR-007-langgraph-ai-memory.md
+  - tasks/T-008.yaml
+  - tasks/T-010.yaml
+  - memory/atas/T-010.md
+  - memory/DECISOES.md
+forbidden:
+  - engine/*
+  - pyproject.toml
+  - .env
+  - engine/__init__.py
+signatures: []
+spec:
+  - "Definir memória semântica como decisões, schemas e padrões persistidos em páginas OKF do ai-memory."
+  - "Definir memória episódica como traces/eventos armazenados no banco do ai-memory pela API pública POST /hook/batch; não acessar nem gravar diretamente no banco interno."
+  - "Definir memória procedural como regras e fluxos versionados no repositório, especialmente AGENTS.md e tasks; registros episódicos não podem sobrescrevê-los."
+  - "Definir checkpoints retomáveis do LangGraph em SQLite local separado do banco do ai-memory, sob .agent_state/."
+  - "Proibir histórico bruto e traces completos nos prompts dos agentes operários; injetar apenas resumo consolidado e até 5 snippets relevantes."
+  - "Definir limite rígido de 3500 tokens para o bloco total de memória injetado, incluindo resumo e snippets; reduzir o resumo antes de descartar snippets, mantendo a ordem de relevância e incluindo até 5."
+  - "Manter a integração de IA somente no tooling de desenvolvimento; não alterar o produto PCB, engine/__init__.py ou RESULT_COMPAT."
+  - "Manter .env ignorado e não ler, imprimir ou versionar seu conteúdo."
+acceptance_commands:
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "Confirmar manualmente que git check-ignore reconhece .env e que o diff não contém engine/__init__.py."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 20000
