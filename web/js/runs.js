@@ -7,7 +7,7 @@ export const isFinal = (s) => FINAL.includes(s);
 function ensure(s) {
   let r = state.runs.get(s.id);
   if (!r) {
-    r = { s, rows: [], front: [], info: null, initial: null, solutions: [], color: colorVar(state.nextColor++), es: null, log: [] };
+    r = { s, rows: [], front: [], info: null, initial: null, frames: [], solutions: [], color: colorVar(state.nextColor++), es: null, log: [] };
     state.runs.set(s.id, r);
     state.visible.add(s.id);
   } else r.s = s;
@@ -25,7 +25,7 @@ export async function loadAll() {
 }
 export async function hydrate(r) {
   const d = await api.run(r.s.id);
-  r.rows = d.rows || []; r.front = d.front || []; r.info = d.info; r.s = { ...r.s, ...d };
+  r.rows = d.rows || []; r.front = d.front || []; r.info = d.info; r.frames = d.frames || r.frames || []; r.s = { ...r.s, ...d };
   if (d.n_solutions) r.solutions = await api.solutions(r.s.id);
   state.bus.emit('run:' + r.s.id); state.bus.emit('runs');
 }
@@ -36,7 +36,7 @@ export function follow(r) {
   const upd = () => { state.bus.emit('run:' + r.s.id); state.bus.emit('runs'); };
   const log = (t) => { r.log.push(`[${new Date().toLocaleTimeString()}] ${t}`); if (r.log.length > 500) r.log.shift(); state.bus.emit('log:' + r.s.id); };
   es.addEventListener('snapshot', (e) => {
-    const d = JSON.parse(e.data); Object.assign(r, { info: d.info, initial: d.initial, rows: d.rows, front: d.front });
+    const d = JSON.parse(e.data); Object.assign(r, { info: d.info, initial: d.initial, rows: d.rows, front: d.front, frames: d.frames || [] });
     r.s = { ...r.s, ...d.summary }; log(`conectado (${d.status})`); upd();
   });
   es.addEventListener('info', (e) => { r.info = JSON.parse(e.data); upd(); });
@@ -46,6 +46,11 @@ export function follow(r) {
     r.s = { ...r.s, evals: row.evals, t: row.t, hv: row.hv, best_area: row.best_area };
     log(`ger ${row.gen} · ${row.evals} aval · HV ${row.hv.toFixed(3)} · área ${row.best_area?.toFixed?.(1)} · factíveis ${(row.feas_frac * 100).toFixed(0)}%`);
     upd();
+  });
+  es.addEventListener('live', (e) => {      // melhor layout atual: a cada melhora o quadro novo chega aqui
+    const f = JSON.parse(e.data); r.frames.push(f);
+    for (const o of r.frames.slice(0, -3)) { o.tracks = []; o.vias = []; }    // só os 3 últimos guardam trilhas
+    log(`melhor atual: ger ${f.gen} · área ${f.area} mm² · ${f.length} mm · ${f.n_vias} vias`); state.bus.emit('live:' + r.s.id); upd();
   });
   es.addEventListener('front', (e) => { r.front = JSON.parse(e.data); r.s = { ...r.s, n_front: r.front.length }; upd(); });
   es.addEventListener('status', (e) => { r.s = { ...r.s, status: JSON.parse(e.data) }; log(`estado: ${r.s.status}`); upd(); });

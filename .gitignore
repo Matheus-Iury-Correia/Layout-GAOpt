@@ -17,3 +17,6 @@ dist/
 # execuções da interface (resultados, uploads)
 runs/
 tests/cases/falhas/
+
+# cache local de desempenho (ponto de referência do HV)
+.cache/

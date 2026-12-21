@@ -19,9 +19,12 @@ from app import scenario as SC
 from app.schema import build_config
 from app.serializers import board_info, clean, layout_json
 
+LIVE_MIN_INTERVAL = 1.0   # s entre quadros ao vivo (melhor atual)
+LIVE_KEEP_FULL = 3        # só os últimos quadros guardam trilhas/vias (o resto fica só com posições)
 MAX_FRONT = 80          # soluções da fronteira enviadas ao final
 GRACE_STOP = 20.0       # s entre parada suave e terminate
 WATCHDOG_EXTRA = 120.0  # s além de max_seconds
+WATCHDOG_SOFT = 45.0    # s além de max_seconds: pede parada limpa antes de matar o processo
 FINAL = ("done", "stopped", "timeout", "failed")
 
 
@@ -40,9 +43,24 @@ def _worker(q, stop, board_id: str, cfg, use_initial: bool, scenario=None):
         q.put(("info", board_info(board)))
         q.put(("initial", layout_json(board, initial)))
 
+        last = {"key": None, "t": 0.0}
+
         def progress(row, P, H):
             q.put(("row", dict(row)))
             q.put(("front", _front_points(H)))
+            if not H.archive:
+                return
+            a = min(H.archive, key=lambda a: (a[0], a[1]))       # melhor factível atual (área, depois comprimento)
+            key = (round(a[0], 3), round(a[1], 2), int(a[2]))
+            now = time.time()
+            if key == last["key"] or now - last["t"] < LIVE_MIN_INTERVAL:
+                return
+            last["key"], last["t"] = key, now
+            ev = a[3].ev
+            lay = Layout(ev.placements, list(ev.route.tracks), list(ev.route.vias))
+            d = layout_json(board, ev.placements, lay)
+            d.update(gen=row["gen"], evals=row["evals"], t=row["t"], area=key[0], length=key[1], n_vias=key[2], hv=row["hv"])
+            q.put(("live", d))
 
         P, H = run(board, cfg, initial if use_initial else None, should_stop=stop.is_set, progress=progress)
         sols = []
@@ -75,6 +93,8 @@ class Run:
         self.solutions: list[dict] = []
         self.info: dict | None = None
         self.initial: dict | None = None
+        self.frames: list[dict] = []        # melhor layout ao longo da evolução (quadros ao vivo)
+        self.partial = False                # resultado recuperado sem passar pelo DRC final
         self.error = ""
         self.proc: mp.Process | None = None
         self.stop_evt = parallel.context().Event()
@@ -87,7 +107,7 @@ class Run:
                     started=self.started, finished=self.finished, evals=last.get("evals", 0), t=last.get("t", 0),
                     hv=last.get("hv"), best_area=min((p[0] for p in feas), default=None), n_front=len(feas),
                     max_evals=self.cfg.max_evals, max_seconds=self.cfg.max_seconds, error=self.error,
-                    seed=self.cfg.seed, diag=bool(self.cfg.diag))
+                    seed=self.cfg.seed, diag=bool(self.cfg.diag), partial=self.partial, n_frames=len(self.frames))
 
     def push(self, kind: str, data) -> None:
         with self.cond:
@@ -181,6 +201,7 @@ class RunManager:
 
     def _pump(self, r: Run, q):
         deadline = r.started + r.cfg.max_seconds + WATCHDOG_EXTRA
+        soft = r.started + r.cfg.max_seconds + WATCHDOG_SOFT
         final = None
         while True:
             try:
@@ -188,6 +209,8 @@ class RunManager:
             except queue.Empty:
                 if not r.proc.is_alive():
                     break
+                if time.time() > soft and not r.stop_evt.is_set():
+                    r.stop_evt.set()          # pede parada limpa antes de encerrar à força
                 if time.time() > deadline:
                     r.proc.terminate()
                     r.error = "vigia de tempo: processo encerrado"
@@ -199,6 +222,8 @@ class RunManager:
             elif kind == "front":
                 r.front = data
                 r.push("front", data)
+            elif kind == "live":
+                self._add_frame(r, data)
             elif kind == "info":
                 r.info = data
                 r.push("info", data)
@@ -221,6 +246,10 @@ class RunManager:
             r.push("front", r.front)
             r.push("solutions", len(r.solutions))
         else:
+            if r.frames:                       # o processo caiu/foi encerrado: aproveita o melhor layout já visto
+                r.solutions = [self._frame_solution(r.frames[-1])]
+                r.partial = True
+                r.push("solutions", 1)
             r.status = "failed" if r.error else ("stopped" if r.stop_evt.is_set() else "failed")
             if not r.error and r.status == "failed":
                 r.error = "processo terminou sem resultado"
@@ -229,13 +258,25 @@ class RunManager:
         r.push("end", r.summary())
         self._persist(r)
 
+    def _add_frame(self, r: Run, f: dict) -> None:
+        r.frames.append(f)
+        for old in r.frames[:-LIVE_KEEP_FULL]:                 # memória: quadros antigos ficam só com posições
+            old["tracks"], old["vias"] = [], []
+        r.push("live", f)
+
+    @staticmethod
+    def _frame_solution(f: dict) -> dict:
+        d = {k: v for k, v in f.items() if k not in ("gen", "evals", "t", "hv")}
+        d.update(drc=-1, fp_viol=0, partial=True)      # drc -1 = não verificado
+        return d
+
     # ---------- persistência
     def _persist(self, r: Run):
         if not self.persist_dir:
             return
         self.persist_dir.mkdir(parents=True, exist_ok=True)
         d = dict(summary=r.summary(), cfg=asdict(r.cfg), scenario=r.scenario, rows=r.rows, front=r.front, solutions=r.solutions,
-                 info=r.info, initial=r.initial)
+                 info=r.info, initial=r.initial, frames=r.frames, partial=r.partial)
         tmp = self.persist_dir / f"{r.id}.json.tmp"
         tmp.write_text(json.dumps(clean(d), allow_nan=False))
         tmp.replace(self.persist_dir / f"{r.id}.json")
@@ -254,6 +295,7 @@ class RunManager:
                 r.status, r.created, r.started, r.finished = s["status"], s["created"], s["started"], s["finished"]
                 r.rows, r.front, r.solutions, r.info, r.initial = d["rows"], d["front"], d["solutions"], d["info"], d["initial"]
                 r.error = s.get("error", "")
+                r.frames, r.partial = d.get("frames", []), bool(d.get("partial"))
                 self.runs[r.id] = r
                 self.order.append(r.id)
             except Exception:  # noqa: BLE001

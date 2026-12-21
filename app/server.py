@@ -169,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._err(404, "execução inexistente")
             d = r.summary()
             from dataclasses import asdict
-            d.update(rows=r.rows, front=r.front, info=r.info, n_solutions=len(r.solutions), scenario=r.scenario, cfg=asdict(r.cfg))
+            d.update(rows=r.rows, front=r.front, info=r.info, n_solutions=len(r.solutions), scenario=r.scenario, frames=r.frames, cfg=asdict(r.cfg))
             return self._json(d)
         m = re.fullmatch(r"/api/runs/(\w+)/solutions/(\d+)/export", p)
         if m:
@@ -247,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
         with r.cond:
             idx = len(r.events)
             snap = dict(info=r.info, initial=r.initial, rows=list(r.rows), front=list(r.front), status=r.status,
-                        summary=r.summary(), n_solutions=len(r.solutions))
+                        summary=r.summary(), n_solutions=len(r.solutions), frames=list(r.frames))
         send("snapshot", snap)
         if r.status in FINAL:
             return send("end", r.summary())

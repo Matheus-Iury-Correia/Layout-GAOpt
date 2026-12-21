@@ -1,0 +1,36 @@
+id: T-030
+title: "ai-memory: publicar e recuperar Digests de pesquisa com bloco limitado"
+tier: standard
+depends_on: [T-018, T-019]
+goal: "Fluxo mínimo e testado: gravar o Digest de um brief como página OKF no ai-memory e recuperar o bloco limitado (até 5 trechos, 3500 tokens), com fallback offline por tools/memo.py."
+memory_refs: [ADR-007, docs/MEMORIA, docs/pesquisa]
+files_allowed:
+  - tools/memo.py
+  - tools/memo_aimemory.py
+  - tests/test_memo.py
+  - docs/pesquisa/README.md
+  - memory/atas/T-030.md
+forbidden:
+  - engine/*
+  - app/*
+  - web/*
+  - .env
+  - pyproject.toml
+signatures:
+  - "def publicar(brief_path: str) -> str"
+  - "def recuperar(consulta: str, max_tokens: int = 3500) -> str"
+spec:
+  - "Reaproveitar a gravação do ai-memory e o registro episódico entregues em T-018 e T-019 (não reimplementar); só acrescentar publicar e recuperar de Digests."
+  - "Usar somente a interface pública do ai-memory (MCP sobre HTTP ou CLI documentada na ata T-011); nunca acessar o banco interno."
+  - "publicar lê o Digest do brief e grava a página OKF pesquisa/P-NN com tags do tema; ID estável para ser idempotente (publicar duas vezes não duplica)."
+  - "recuperar devolve resumo consolidado mais até 5 trechos, no máximo 3500 tokens (estimativa de 4 caracteres por token), cortando o resumo antes dos trechos."
+  - "Se o ai-memory estiver indisponível, recuperar usa tools/memo.py (arquivos) e informa a origem na primeira linha."
+  - "Testes com o servidor simulado (sem rede e sem LLM); sem segredos nos traces; sem novas dependências."
+acceptance_commands:
+  - python -m pytest tests/test_memo.py -q
+acceptance_notes:
+  - "Ata registra o que foi testado contra o ai-memory real e o que ficou só simulado."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 25000

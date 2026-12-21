@@ -1,0 +1,33 @@
+id: T-032
+title: "Pesquisa: tensão, clearance e creepage"
+tier: standard
+depends_on: []
+goal: "Tabela distância mínima x tensão (clearance e creepage) para as classes de rede do projeto, com condições de uso."
+memory_refs: [ADR-004, GLOSSARIO, docs/pesquisa]
+files_allowed:
+  - docs/pesquisa/P-02-isolacao-tensao.md
+  - memory/atas/T-032.md
+forbidden:
+  - engine/*
+  - app/*
+  - web/*
+  - .env
+  - pyproject.toml
+signatures: []
+spec:
+  - "Tema: IPC-2221B tabela de espaçamento por tensão (interno/externo, revestido ou não), IEC 60664-1 e IEC 62368-1 (grau de poluição, categoria de sobretensão, altitude, grupo de material CTI), isolação funcional x básica x reforçada, ranhuras (slots) para aumentar creepage. Cobrir barramentos típicos de meia-ponte (12 V a 600 V) e GND/sinal de gate."
+  - "Pesquisa focada: use WebSearch em modo standard e abra no máximo 8 páginas; prefira norma/nota de aplicação/datasheet/documentação de fabricante a blogs."
+  - "Antes de pesquisar, rode python tools/memo.py com os briefs de memory_refs (só os Digests) e leia memory/atas dos briefs já feitos; não repita o que já está lá."
+  - "Entregue docs/pesquisa/P-02-tema.md no formato de docs/pesquisa/README.md (Digest ate 25 linhas, tabela de parametros com 6 colunas, fontes com URL, lacunas)."
+  - "Todo número precisa de unidade, fonte e confiança A (norma/datasheet) B (nota de fabricante) C (estimativa/blog); valores sem fonte entram como C e marcados placeholder."
+  - "Publique o Digest como página OKF no ai-memory (nome pesquisa/P-02, tags do tema) usando as ferramentas MCP memory_* do catálogo; se o servidor estiver indisponível, registre BLOCKED na ata e siga só com o arquivo."
+  - "Não edite engine, app ou web; não leia .env; sem dados reais de clientes. Escreva a ata curta (memory/atas/T-xxx.md) com as armadilhas e as perguntas em aberto."
+acceptance_commands:
+  - python tools/pesquisa_check.py docs/pesquisa/P-02-isolacao-tensao.md
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "Revisor confere por amostragem 3 números da tabela contra a fonte citada; qualquer número sem fonte reprova."
+budget:
+  max_attempts: 2
+  max_minutes: 40
+  max_tokens: 30000

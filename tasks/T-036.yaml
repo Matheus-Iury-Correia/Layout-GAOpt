@@ -1,0 +1,33 @@
+id: T-036
+title: "Pesquisa: vias, anel anular e via em pad"
+tier: standard
+depends_on: []
+goal: "Capacidades e regras de via: furo mínimo, anel, razão de aspecto, via em pad e tipos de tamponamento."
+memory_refs: [ADR-004, GLOSSARIO, docs/pesquisa]
+files_allowed:
+  - docs/pesquisa/P-06-vias.md
+  - memory/atas/T-036.md
+forbidden:
+  - engine/*
+  - app/*
+  - web/*
+  - .env
+  - pyproject.toml
+signatures: []
+spec:
+  - "Tema: Via passante, cega, enterrada e microvia; razão de aspecto furo/espessura; furo e anel anular mínimos por classe de fabricação; tenting x plugging x filling (IPC-4761 tipos I a VII); via em pad (preenchida e capada) e custo; distância via-pad, via-borda, via-via; corrente e indutância por via; impacto no custo por camada. Confirmar e refinar a regra R-10 já implementada (via_pad_gap)."
+  - "Pesquisa focada: use WebSearch em modo standard e abra no máximo 8 páginas; prefira norma/nota de aplicação/datasheet/documentação de fabricante a blogs."
+  - "Antes de pesquisar, rode python tools/memo.py com os briefs de memory_refs (só os Digests) e leia memory/atas dos briefs já feitos; não repita o que já está lá."
+  - "Entregue docs/pesquisa/P-06-tema.md no formato de docs/pesquisa/README.md (Digest ate 25 linhas, tabela de parametros com 6 colunas, fontes com URL, lacunas)."
+  - "Todo número precisa de unidade, fonte e confiança A (norma/datasheet) B (nota de fabricante) C (estimativa/blog); valores sem fonte entram como C e marcados placeholder."
+  - "Publique o Digest como página OKF no ai-memory (nome pesquisa/P-06, tags do tema) usando as ferramentas MCP memory_* do catálogo; se o servidor estiver indisponível, registre BLOCKED na ata e siga só com o arquivo."
+  - "Não edite engine, app ou web; não leia .env; sem dados reais de clientes. Escreva a ata curta (memory/atas/T-xxx.md) com as armadilhas e as perguntas em aberto."
+acceptance_commands:
+  - python tools/pesquisa_check.py docs/pesquisa/P-06-vias.md
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "Revisor confere por amostragem 3 números da tabela contra a fonte citada; qualquer número sem fonte reprova."
+budget:
+  max_attempts: 2
+  max_minutes: 40
+  max_tokens: 30000

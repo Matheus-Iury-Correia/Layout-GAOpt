@@ -1,0 +1,33 @@
+id: T-033
+title: "Pesquisa: efeitos térmicos e dissipação de componentes"
+tier: standard
+depends_on: []
+goal: "Modelo térmico simplificado e regras de layout térmico utilizáveis como restrição ou proxy de custo no GA."
+memory_refs: [ADR-004, GLOSSARIO, docs/pesquisa]
+files_allowed:
+  - docs/pesquisa/P-03-termica.md
+  - memory/atas/T-033.md
+forbidden:
+  - engine/*
+  - app/*
+  - web/*
+  - .env
+  - pyproject.toml
+signatures: []
+spec:
+  - "Tema: Dissipação em MOSFET/diodo/resistor em DPAK, D2PAK, SO-8, 0603/0805/1206 (derating por temperatura ambiente e área de cobre); resistência térmica junção-ambiente em função da área de cobre; vias térmicas (diâmetro, passo, quantidade, preenchimento); distância mínima entre fontes de calor e eletrolíticos/cristais/sensores; efeito do cobre 1 oz x 2 oz; sugerir proxy barato (por exemplo área de cobre ou distância entre fontes de calor) calculável no GA sem simulação."
+  - "Pesquisa focada: use WebSearch em modo standard e abra no máximo 8 páginas; prefira norma/nota de aplicação/datasheet/documentação de fabricante a blogs."
+  - "Antes de pesquisar, rode python tools/memo.py com os briefs de memory_refs (só os Digests) e leia memory/atas dos briefs já feitos; não repita o que já está lá."
+  - "Entregue docs/pesquisa/P-03-tema.md no formato de docs/pesquisa/README.md (Digest ate 25 linhas, tabela de parametros com 6 colunas, fontes com URL, lacunas)."
+  - "Todo número precisa de unidade, fonte e confiança A (norma/datasheet) B (nota de fabricante) C (estimativa/blog); valores sem fonte entram como C e marcados placeholder."
+  - "Publique o Digest como página OKF no ai-memory (nome pesquisa/P-03, tags do tema) usando as ferramentas MCP memory_* do catálogo; se o servidor estiver indisponível, registre BLOCKED na ata e siga só com o arquivo."
+  - "Não edite engine, app ou web; não leia .env; sem dados reais de clientes. Escreva a ata curta (memory/atas/T-xxx.md) com as armadilhas e as perguntas em aberto."
+acceptance_commands:
+  - python tools/pesquisa_check.py docs/pesquisa/P-03-termica.md
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "Revisor confere por amostragem 3 números da tabela contra a fonte citada; qualquer número sem fonte reprova."
+budget:
+  max_attempts: 2
+  max_minutes: 40
+  max_tokens: 30000

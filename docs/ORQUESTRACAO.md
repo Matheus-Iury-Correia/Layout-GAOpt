@@ -1,0 +1,25 @@
+# Orquestração e economia de tokens
+
+## Papel do Claude daqui em diante
+Orquestrador: escreve/ajusta contratos `tasks/`, revisa atas e diffs (`git diff --stat`, `tools/verify.py`), decide escalonamentos e mantém
+ADRs/`memory/DECISOES.md`. **Não** implementa tarefas padrão nem faz pesquisa longa: delega a operários com contrato estreito.
+Implementa diretamente só o que for `critical` ou transversal (integração entre camadas, bugs de produção reprodutíveis).
+
+## Diagnóstico do consumo (sessão de 15–21/dez)
+Estimativa por inspeção do transcript (sem contador exato de tokens):
+- **Maior custo é o contexto repetido**: cada turno reenvia prompt de sistema + ~35 ferramentas/skills (≈ 25–30 KB por anexo, ~20 anexos no trecho pós-compactação). Sessões longas pagam isso a cada chamada.
+- **Segundo maior**: saídas de ferramentas grandes (suíte completa, logs de GA, `sed` de arquivos de 100+ linhas, JSON de runs) e leituras de arquivos inteiros para mexer em 5 linhas.
+- **Terceiro**: retrabalho por falta de memória entre compactações (re-ler `AGENTS.md`, DECISOES, refazer investigação, ex.: `reference_point` investigado 2×) e esperas com `sleep` + polling.
+- Compactação ocorreu por acúmulo de saídas longas; o resumo é caro de reler.
+
+## Regras de economia (valem para mim e para os operários)
+1. **Uma sessão, uma tarefa**; contexto inicial = contrato + `memory/INDEX.md` + Digests pedidos. Nada de ler o repositório.
+2. Saídas limitadas: `| tail -20`, `-q`, `--stat`, `grep -n` com contexto curto, `sed -n a,bp` em faixas; testes alvo (`-k`) e a suíte completa só no fim, uma vez, em segundo plano com log.
+3. Pesquisa só por briefs P-NN (formato fixo); circula o Digest, não a página.
+4. Comandos que esperam (GA, servidor): iniciar em segundo plano, verificar o log uma vez, não fazer polling em laço.
+5. Ao concluir: ata ≤ 25 linhas + linha em `DECISOES.md`; a próxima sessão recupera por `tools/memo.py`/ai-memory em vez de reler histórico.
+6. Cache de desempenho local (`.cache/refpoint/`): evita recomputar o ponto de referência do HV (~66 s no inversor).
+7. Usar modelos baratos para `simple`/pesquisa (ver `docs/PAPEIS_AGENTES.md`); o forte só em `critical`, síntese e revisão.
+
+## Fluxo de pesquisa → implementação
+`T-031…T-041` (pesquisa, paralelas) → `T-042` síntese (tabela de regras candidatas) → `T-043` ADR-009 + contratos `T-044…` → execução por operários → eu reviso `verify` + ata.

@@ -684,6 +684,23 @@ class History:
 _REF_MEMO: dict = {}
 
 
+def _ref_cache_path(board: Board, seed: int, n: int):
+    """Arquivo de cache em disco do ponto de referência (None se desativado).
+    A chave cobre a placa inteira (geometria, regras, netlist) + seed + n + RESULT_COMPAT: o valor é idêntico
+    ao recalculado, então o cache é só desempenho (sem bump de RESULT_COMPAT)."""
+    import hashlib
+    import os
+    from pathlib import Path
+    from engine import RESULT_COMPAT
+    base = os.environ.get("PCBC_CACHE_DIR")
+    if base == "":
+        return None
+    root = Path(base) if base else Path(__file__).resolve().parent.parent / ".cache"
+    h = hashlib.sha256(f"{board!r}|{seed}|{n}|{RESULT_COMPAT}".encode()).hexdigest()[:32]
+    return root / "refpoint" / f"{h}.json"
+
+
+
 def reference_point(board: Board, seed: int = 12345, n: int = 40) -> tuple[float, float]:
     """Ponto de referência fixo do hipervolume: pior área/comprimento entre layouts aleatórios factíveis.
     Em placas grandes nenhum layout aleatório fecha o roteamento: tenta com rip-up e, em último caso, usa os
@@ -692,6 +709,15 @@ def reference_point(board: Board, seed: int = 12345, n: int = 40) -> tuple[float
     key = (netlist_hash(board), seed, n, RESULT_COMPAT)
     if key in _REF_MEMO:
         return _REF_MEMO[key]
+    import json
+    path = _ref_cache_path(board, seed, n)
+    try:
+        if path is not None and path.exists():
+            a, l = json.loads(path.read_text())
+            _REF_MEMO[key] = (float(a), float(l))
+            return _REF_MEMO[key]
+    except (OSError, ValueError, TypeError):
+        pass   # cache corrompido: recalcula
     p = Problem(board)
     out = None
     for cfg in (GAConfig(), GAConfig(ripup=40)):
@@ -717,6 +743,14 @@ def reference_point(board: Board, seed: int = 12345, n: int = 40) -> tuple[float
             raise RuntimeError("nenhuma amostra aleatória legal para o ponto de referência")
         out = (float(np.max(A)), float(np.max(L)))
     _REF_MEMO[key] = out
+    try:
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(list(out)))
+            tmp.replace(path)
+    except OSError:
+        pass   # sem permissão de escrita: segue sem cache
     return out
 
 
@@ -728,6 +762,7 @@ def efficiency(ev: Eval, floor: float) -> float:
 
 def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None,
         ref: tuple[float, float] | None = None, callback=None, should_stop=None, progress=None) -> tuple[Problem, History]:
+    t_begin = time.time()      # o relógio de max_seconds começa aqui: inclui Problem(), pool e população inicial (BUG-005/006)
     P = Problem(board)
     rng = np.random.default_rng(cfg.seed)
     ref = ref or reference_point(board)
@@ -735,14 +770,14 @@ def run(board: Board, cfg: GAConfig, initial: dict[str, Placement] | None = None
         from engine import parallel
         P.pool = parallel.context().Pool(cfg.eval_workers, _init_worker, (board,))
     try:
-        return _run(P, board, cfg, initial, ref, callback, rng, should_stop, progress)
+        return _run(P, board, cfg, initial, ref, callback, rng, should_stop, progress, t_begin)
     finally:
         if P.pool is not None:
             P.pool.close()
             P.pool = None
 
 
-def _run(P, board, cfg, initial, ref, callback, rng, should_stop=None, progress=None):
+def _run(P, board, cfg, initial, ref, callback, rng, should_stop=None, progress=None, t_begin=None):
     H = History()
     isz = max(cfg.pop // cfg.islands, 4)
     islands: list[list[Ind]] = []
@@ -784,13 +819,22 @@ def _run(P, board, cfg, initial, ref, callback, rng, should_stop=None, progress=
             if len(H.archive) > 400:
                 H.archive = H.archive[:400]
 
-    t_start = time.time()      # o relógio da parada forçada inclui a avaliação da população inicial (BUG-005)
-    for pop in islands:
-        P.evaluate_many(pop, cfg)
-        for ind in pop:
-            record(ind)
+    t_start = t_begin if t_begin is not None else time.time()   # relógio da parada forçada: começa em run() (BUG-005/006)
+    chunk = max(1, cfg.eval_workers)
+    for pop in islands:             # população inicial em blocos: dá para parar (tempo/usuário) sem esperar tudo (BUG-006)
+        for k in range(0, len(pop), chunk):
+            if H.stopped:
+                break
+            part = pop[k:k + chunk]
+            P.evaluate_many(part, cfg)
+            for ind in part:
+                record(ind)
+            if time.time() - t_start > cfg.max_seconds:
+                H.stopped = "tempo"
+            elif should_stop is not None and should_stop():
+                H.stopped = "usuario"
 
-    while P.evals < cfg.max_evals:
+    while P.evals < cfg.max_evals and not H.stopped:
         if time.time() - t_start > cfg.max_seconds:
             H.stopped = "tempo"
             break

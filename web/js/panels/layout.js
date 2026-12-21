@@ -32,15 +32,39 @@ export default {
       const a = h('a', { href: URL.createObjectURL(await res.blob()), download: `${r.s.label.replace(/\s+/g, '_')}_sol${i}.${fmt === 'json' ? 'json' : 'kicad_pcb'}` }); a.click(); URL.revokeObjectURL(a.href);
     }
     const rid = () => cfg.runId || state.active;
+    // barra de evolução: acompanha o melhor layout a cada melhora; dá para voltar no tempo e reproduzir
+    const slider = h('input', { type: 'range', min: 0, max: 0, value: 0, 'aria-label': 'Geração', style: { flex: 1 }, oninput: (e) => { cfg.frame = +e.target.value; follow = cfg.frame >= maxFrame(); play(false); load(); } });
+    const fLabel = h('span', { class: 'muted', style: { fontSize: '12px', minWidth: '210px' } });
+    const playBtn = h('button', { class: 'btn sm', title: 'Reproduz a evolução', onclick: () => play(!timer) }, '▶');
+    const evo = h('div', { class: 'panel-opts', style: { display: 'none' } }, playBtn, slider, fLabel);
+    root.insertBefore(evo, fill);
+    let follow = true, timer = null;
+    const frames = () => state.runs.get(rid())?.frames || [];
+    const maxFrame = () => Math.max(0, frames().length - 1);
+    function play(on) {
+      clearInterval(timer); timer = null; playBtn.textContent = '▶';
+      if (!on) return; if (cfg.frame >= maxFrame()) cfg.frame = 0; playBtn.textContent = '⏸'; follow = false;
+      timer = setInterval(() => { if (cfg.frame >= maxFrame()) { follow = true; play(false); return; } cfg.frame++; slider.value = cfg.frame; load(); }, 450);
+    }
+    const liveMode = () => { const r = state.runs.get(rid()); return cfg.sol === 'live' || (cfg.sol === 'best' && r && !r.solutions.length && r.frames.length); };
     function fillRunOpts() { runSel.replaceChildren(h('option', { value: '' }, '(ativa)'), ...[...state.runs.values()].map((r) => h('option', { value: r.s.id, selected: cfg.runId === r.s.id }, r.s.label))); }
     function fillSolOpts() {
-      const r = state.runs.get(rid()); solSel.replaceChildren(h('option', { value: 'draft' }, 'Rascunho (netlist editada)'), h('option', { value: 'initial' }, 'Inicial (antes)'), h('option', { value: 'best' }, 'Melhor área'),
+      const r = state.runs.get(rid()); solSel.replaceChildren(h('option', { value: 'live' }, 'Evolução (melhor de cada geração)'), h('option', { value: 'draft' }, 'Rascunho (netlist editada)'), h('option', { value: 'initial' }, 'Inicial (antes)'), h('option', { value: 'best' }, 'Melhor área'),
         ...(r?.solutions || []).map((s, i) => h('option', { value: String(i) }, `#${i} · ${fmt(s.area)} mm² · ${fmt(s.length)} mm · ${s.n_vias} vias${s.fp_viol ? ` · ⚠ ${s.fp_viol} footprint` : ''}`)));
       solSel.value = cfg.sol;
     }
     async function load() {
       const id = rid(), r = state.runs.get(id), seq = ++loadSeq;
-      if (cfg.sol === 'draft') { const ds = state.draft?.setup; data = ds?.initial || null; info = ds?.info || null; vb = null; fillNets(); ctx.setTitle('Layout · rascunho do cenário'); draw(); return; }
+      if (cfg.sol === 'draft') { const ds = state.draft?.setup; const first = !data; data = ds?.initial || null; info = ds?.info || null; if (first) vb = null; fillNets(); ctx.setTitle('Layout · rascunho do cenário'); draw(); return; }
+      if (r && liveMode()) {
+        const fr = r.frames; evo.style.display = 'flex'; slider.max = Math.max(0, fr.length - 1);
+        if (follow || cfg.frame == null || cfg.frame > fr.length - 1) cfg.frame = Math.max(0, fr.length - 1);
+        slider.value = cfg.frame; const f = fr[cfg.frame];
+        if (!f) { data = r.initial; info = r.info; fLabel.textContent = 'aguardando a 1ª solução factível…'; fillNets(); draw(); return; }
+        fLabel.textContent = `ger ${f.gen} · ${f.t}s · ${f.area} mm² · ${f.length} mm · ${f.n_vias} vias`;
+        data = f; info = r.info; fillNets(); ctx.setTitle(`Layout · ${r.s.label} · evolução`); draw(); return;
+      }
+      evo.style.display = 'none';
       if (!r) { data = null; draw(); return; }
       try {
         if (cfg.sol === 'initial') data = r.initial || (await api.initial(id));
@@ -81,9 +105,45 @@ export default {
     let drag = null;
     const toWorld = (e) => { const v = sv.__v, r = sv.getBoundingClientRect(); return [v.x + ((e.clientX - r.left) / r.width) * v.w, v.y + (1 - (e.clientY - r.top) / r.height) * v.h]; };
     sv.addEventListener('wheel', (e) => { if (!sv.__v) return; e.preventDefault(); const v = sv.__v, [cx, cy] = toWorld(e), k = e.deltaY < 0 ? 0.8 : 1.25; vb = { x: cx + (v.x - cx) * k, y: cy + (v.y - cy) * k, w: v.w * k, h: v.h * k }; draw(); }, { passive: false });
-    sv.addEventListener('pointerdown', (e) => { if (!sv.__v) return; sv.setPointerCapture(e.pointerId); drag = { p: toWorld(e), v: { ...sv.__v }, cx: e.clientX, cy: e.clientY }; });
-    sv.addEventListener('pointermove', (e) => { if (!drag) return; const r = sv.getBoundingClientRect(), dx = ((e.clientX - drag.cx) / r.width) * drag.v.w, dy = ((e.clientY - drag.cy) / r.height) * drag.v.h; vb = { x: drag.v.x - dx, y: drag.v.y + dy, w: drag.v.w, h: drag.v.h }; draw(); });
+    // arrastar peças (só no modo rascunho): grava em scenario.netlist.place e atualiza a prévia no servidor
+    let cdrag = null, pvTimer = null;
+    const hitComp = (wx, wy) => { const inR = (r) => wx >= r[0] && wx <= r[2] && wy >= r[1] && wy <= r[3]; return (data?.components || []).find((c) => c.pads.some((q) => inR(q.r)) || inR(c.court)); };
+    const snap = (v) => Math.round(v / 0.05) * 0.05;
+    function setPlace(ref, x, y, rot) {
+      const d = state.draft; const sc = (d.scenario ||= {}); const nl = (sc.netlist ||= { remove: [], add: [], connect: [], lock: [], unlock: [], place: [] }); nl.place ||= [];
+      const a = (nl.add || []).find((k) => k.ref === ref);
+      if (a) { a.x = +x.toFixed(3); a.y = +y.toFixed(3); a.rot = rot; }
+      nl.place = nl.place.filter((q) => q.ref !== ref); if (!a) nl.place.push({ ref, x: +x.toFixed(3), y: +y.toFixed(3), rot });
+      clearTimeout(pvTimer); pvTimer = setTimeout(preview, 150);
+    }
+    async function preview() {
+      try {
+        const d = state.draft; const sc = { rules: d.scenario.rules, net_classes: d.scenario.net_classes, netlist: d.scenario.netlist };
+        const r = await fetch('/api/setup/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ board: d.board, scenario: sc }) }); const j = await r.json();
+        if (!r.ok) throw new Error(j.error);
+        d.warnings = j.warnings; d.setup = { ...j, board: d.board }; state.bus.emit('draft', 'layout');
+      } catch (e) { toast('Posição inválida: ' + e.message); }
+    }
+    sv.addEventListener('keydown', (e) => {
+      if ((e.key !== 'r' && e.key !== 'R') || cfg.sol !== 'draft' || state.sel.refs.size !== 1) return;
+      const c = data?.components.find((k) => k.ref === [...state.sel.refs][0]); if (!c || c.fixed) return;
+      e.preventDefault(); setPlace(c.ref, c.x, c.y, (c.rot + (e.shiftKey ? 270 : 90)) % 360);
+    });
+    sv.addEventListener('pointerdown', (e) => {
+      if (cfg.sol === 'draft' && data && sv.__v && e.button === 0) {
+        const [wx, wy] = toWorld(e); const c = hitComp(wx, wy);
+        if (c && !c.fixed) { sv.focus(); sv.setPointerCapture(e.pointerId); cdrag = { c, off: [wx - c.x, wy - c.y], cx: e.clientX, cy: e.clientY, moved: false, from: [c.x, c.y] }; return; }
+      }
+      if (!sv.__v) return; sv.setPointerCapture(e.pointerId); drag = { p: toWorld(e), v: { ...sv.__v }, cx: e.clientX, cy: e.clientY }; });
+    sv.addEventListener('pointermove', (e) => {
+      if (cdrag) {
+        if (!cdrag.moved && Math.hypot(e.clientX - cdrag.cx, e.clientY - cdrag.cy) < 4) return; cdrag.moved = true;
+        const [wx, wy] = toWorld(e), nx = snap(wx - cdrag.off[0]), ny = snap(wy - cdrag.off[1]), c = cdrag.c, dx = nx - c.x, dy = ny - c.y;
+        const mv = (r) => [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]; c.court = mv(c.court); c.pads.forEach((q) => { q.r = mv(q.r); }); c.x = nx; c.y = ny; draw(); return;
+      }
+      if (!drag) return; const r = sv.getBoundingClientRect(), dx = ((e.clientX - drag.cx) / r.width) * drag.v.w, dy = ((e.clientY - drag.cy) / r.height) * drag.v.h; vb = { x: drag.v.x - dx, y: drag.v.y + dy, w: drag.v.w, h: drag.v.h }; draw(); });
     sv.addEventListener('pointerup', (e) => {
+      if (cdrag) { const k = cdrag; cdrag = null; if (k.moved) { setPlace(k.c.ref, k.c.x, k.c.y, k.c.rot); setSel({ refs: [k.c.ref], net: null }, 'layout'); return; } }
       const moved = drag && Math.hypot(e.clientX - drag.cx, e.clientY - drag.cy) > 4; drag = null;
       if (moved || !data || !sv.__v) return;
       const [wx, wy] = toWorld(e); const inR = (r) => wx >= r[0] && wx <= r[2] && wy >= r[1] && wy <= r[3];
@@ -91,7 +151,7 @@ export default {
       const c = data.components.find((k) => inR(k.court));
       if (c) pickComp(c.ref, e.shiftKey, 'layout'); else setSel({ refs: [], net: null }, 'layout');
     }); sv.addEventListener('dblclick', () => { vb = null; draw(); });
-    const refresh = () => { fillRunOpts(); fillSolOpts(); load(); fillComps(); };
+    let refresh = () => { fillRunOpts(); fillSolOpts(); load(); fillComps(); };
     let lastN = -1;
     const offs = [state.bus.on('active', () => { if (!cfg.runId) refresh(); }), state.bus.on('runs', () => { fillRunOpts(); const r = state.runs.get(rid()); const n = r?.solutions.length ?? -1; if (n !== lastN) { lastN = n; fillSolOpts(); load(); } else if (!data && r?.initial && r?.info) load(); }),
       state.bus.on('pick', () => { const p = state.pickSolution; if (p && (!cfg.runId || cfg.runId === p.run)) { cfg.runId = p.run; cfg.sol = String(p.i); fillRunOpts(); fillSolOpts(); load(); } })];
@@ -105,7 +165,11 @@ export default {
       const m = Math.max(14, (c - a) * 0.8, (d - b) * 0.8); vb = { x: a - m, y: b - m, w: c - a + 2 * m, h: d - b + 2 * m };
     }
     offs.push(state.bus.on('selection', (src) => { if (src !== 'layout') fitSel(); fillComps(); draw(); }), state.bus.on('draft', () => { if (cfg.sol === 'draft') load(); }));
+    let liveOff = null, liveFor = null;
+    const hookLive = () => { const id = rid(); if (id === liveFor) return; liveOff?.(); liveFor = id; liveOff = id ? state.bus.on('live:' + id, () => { if (liveMode()) load(); }) : null; };
+    offs.push(state.bus.on('active', hookLive), state.bus.on('runs', hookLive));
+    const _refresh = refresh; refresh = () => { hookLive(); _refresh(); };
     refresh();
-    return { destroy() { offs.forEach((f) => f()); root.remove(); }, resize: raf(draw) };
+    return { destroy() { play(false); liveOff?.(); offs.forEach((f) => f()); root.remove(); }, resize: raf(draw) };
   },
 };

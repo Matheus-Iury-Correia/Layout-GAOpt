@@ -6,15 +6,19 @@ Formato da edição (JSON):
   {"remove": ["C1"],
    "add": [{"ref": "R9", "footprint": "0603", "pins": {"1": "VIN", "2": "SW"}}],
    "connect": [{"ref": "R1", "pad": "1", "net": "NOVA"}],      # net "" desconecta o pino
-   "lock": ["U1"], "unlock": ["J1"]}
+   "lock": ["U1"], "unlock": ["J1"],
+   "place": [{"ref": "C9", "x": 12.5, "y": 8.0, "rot": 90}],       # posição inicial (mm) escolhida arrastando no layout
+   "symbols": {"Q1": "nmos"}}                                      # só apresentação do esquemático (não entra no hash)
 Ordem de aplicação: remove → add → connect → lock/unlock. Nunca altera o objeto recebido."""
 from __future__ import annotations
 
 import dataclasses
 
-from engine.model import Board, Component, Net, Placement, netlist_hash, validate_board
+from app import symbols as SYM
+from engine import library
+from engine.model import Board, Component, Net, Placement, mm, netlist_hash, validate_board
 
-EDIT_KEYS = ("remove", "add", "connect", "lock", "unlock")
+EDIT_KEYS = ("remove", "add", "connect", "lock", "unlock", "place")
 
 
 def is_empty(edit: dict | None) -> bool:
@@ -22,7 +26,13 @@ def is_empty(edit: dict | None) -> bool:
 
 
 def footprints(board: Board) -> dict:
-    return {c.fp.name: c.fp for c in board.components}
+    """Footprints disponíveis: os da própria placa (têm prioridade) + biblioteca SMT padrão."""
+    lib = dict(library.footprints())
+    lib.update({c.fp.name: c.fp for c in board.components})
+    for e in library.entries():                       # aliases (ex.: R0603 → 0603) resolvem para o canônico
+        for a in e.aliases:
+            lib.setdefault(a, e.fp)
+    return lib
 
 
 def apply_netlist(board: Board, initial: dict, edit: dict | None):
@@ -80,7 +90,6 @@ def apply_netlist(board: Board, initial: dict, edit: dict | None):
         else:
             pins.pop((ref, pad), None)
 
-    cur = {c.ref: c for c in board.components}
     for ref in edit.get("lock") or []:
         if ref not in comps:
             raise ValueError(f"travar: componente {ref} inexistente")
@@ -98,7 +107,20 @@ def apply_netlist(board: Board, initial: dict, edit: dict | None):
                 raise ValueError(f"destravar {ref}: só SMD no TOP pode ser movido")
             initial[ref] = c.fixed
             comps[ref] = dataclasses.replace(c, fixed=None)
-    del cur
+
+    for pl in edit.get("place") or []:
+        ref = pl.get("ref")
+        if ref not in comps:
+            raise ValueError(f"posicionar: componente {ref} inexistente")
+        if comps[ref].fixed is not None:
+            raise ValueError(f"posicionar {ref}: componente travado (destrave antes)")
+        rot = int(pl.get("rot", 0)) % 360
+        if rot not in (0, 90, 180, 270):
+            raise ValueError(f"posicionar {ref}: rotação {rot} inválida (use 0/90/180/270)")
+        x, y = mm(float(pl["x"])), mm(float(pl["y"]))
+        if not (region.x0 <= x <= region.x1 and region.y0 <= y <= region.y1):
+            rep["warnings"].append(f"{ref} posicionado fora da região da placa; o GA vai movê-lo")
+        initial[ref] = Placement(x, y, rot, 0)
 
     # reconstrói as nets (mantém classe/plano das existentes; novas usam a classe padrão)
     by_net: dict[str, list[tuple[str, str]]] = {}
@@ -134,14 +156,30 @@ def apply_netlist(board: Board, initial: dict, edit: dict | None):
     return out, {r: p for r, p in initial.items() if r in comps}, rep
 
 
-def netlist_json(board: Board) -> dict:
-    """Estado da netlist para a tabela e o esquemático."""
+def netlist_json(board: Board, symbols: dict | None = None) -> dict:
+    """Estado da netlist para a tabela e o esquemático (`symbols` = trocas de símbolo escolhidas pelo usuário)."""
     nm = {(r, p): n.name for n in board.nets for r, p in n.pins}
+    symbols = symbols or {}
     return {
         "components": [{"ref": c.ref, "fp": c.fp.name, "fixed": c.fixed is not None,
+                        "symbol": symbols.get(c.ref) if symbols.get(c.ref) in SYM.SYMBOLS else
+                        SYM.default_symbol(c.ref, c.fp.name, [p.name for p in c.fp.pads]),
                         "pins": [{"pad": p.name, "net": nm.get((c.ref, p.name), ""), "thru": p.thru} for p in c.fp.pads]}
                        for c in board.components],
+        "symbol_kinds": {k: v["label"] for k, v in SYM.SYMBOLS.items()}, "symbol_styles": SYM.STYLES,
         "nets": [{"name": n.name, "cls": n.cls, "plane": bool(n.plane), "pins": [list(x) for x in n.pins]} for n in board.nets],
-        "footprints": [{"name": f.name, "pads": [p.name for p in f.pads], "thru": any(p.thru for p in f.pads)}
-                       for f in footprints(board).values()],
+        "footprints": _fp_list(board),
     }
+
+
+def _fp_list(board: Board) -> list[dict]:
+    """Footprints para o formulário de adicionar: os da placa (primeiro) e a biblioteca SMT."""
+    out: dict[str, dict] = {}
+    for c in board.components:
+        e = library.get(c.fp.name)
+        out.setdefault(c.fp.name, {"name": c.fp.name, "pads": [p.name for p in c.fp.pads], "thru": any(p.thru for p in c.fp.pads),
+                                   "family": e.family if e else "placa", "desc": e.desc if e else "footprint desta placa", "source": "placa"})
+    for e in library.entries():
+        out.setdefault(e.name, {"name": e.name, "pads": [p.name for p in e.fp.pads], "thru": False, "family": e.family,
+                                "desc": e.desc, "source": "biblioteca"})
+    return list(out.values())

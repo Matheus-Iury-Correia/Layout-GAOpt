@@ -3,10 +3,11 @@
 import { h, svg, toast } from '../util.js';
 import { state, setSel, pickComp } from '../store.js';
 import { api } from '../api.js';
+import { KINDS, hasSymbol, assignRoles, draw as drawSym } from '../symbols.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const post = (p, d) => fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; });
-const EMPTY = () => ({ remove: [], add: [], connect: [], lock: [], unlock: [] });
+const EMPTY = () => ({ remove: [], add: [], connect: [], lock: [], unlock: [], place: [] });
 const hue = (s) => { let x = 0; for (const c of s) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
 const netColor = (n) => (n ? `hsl(${hue(n)} 65% 48%)` : 'var(--muted)');
 
@@ -21,7 +22,7 @@ export default {
 
     const D = () => state.draft;
     const E = () => { const sc = D().scenario ||= {}; return (sc.netlist ||= EMPTY()); };
-    const nEdits = () => { const e = D()?.scenario?.netlist; return e ? e.remove.length + e.add.length + e.connect.length + e.lock.length + e.unlock.length : 0; };
+    const nEdits = () => { const e = D()?.scenario?.netlist; return e ? e.remove.length + e.add.length + e.connect.length + e.lock.length + e.unlock.length + (e.place?.length || 0) : 0; };
 
     async function ensure() {
       const S = state.schema;
@@ -64,6 +65,8 @@ export default {
       const n = nEdits();
       head.replaceChildren(...[
         h('div', { class: 'seg', role: 'tablist' }, ['tabela', 'esquematico'].map((t) => h('button', { class: 'btn sm' + (cfg.tab === t ? ' primary' : ''), role: 'tab', 'aria-selected': cfg.tab === t, onclick: () => { cfg.tab = t; render(); renderHead(); } }, t === 'tabela' ? 'Tabela' : 'Esquemático'))),
+        h('label', { title: 'Aparência dos componentes no esquemático' }, 'Estilo ', h('select', { 'aria-label': 'Estilo do esquemático', onchange: (e) => { cfg.style = e.target.value; render(); } },
+          Object.entries(P?.netlist.symbol_styles || { caixa: 'Caixas (genérico)' }).map(([k, v]) => h('option', { value: k, selected: (cfg.style || 'caixa') === k, text: v })))),
         h('span', { class: 'badge', title: 'edições pendentes neste cenário' }, `${n} edição(ões)`),
         P?.netlist_report && n ? h('span', { class: 'badge', title: `hash antes ${P.netlist_report.hash_before.slice(0, 8)} → depois ${P.netlist_report.hash_after.slice(0, 8)}` }, `netlist ${P.netlist_report.hash_before.slice(0, 6)}→${P.netlist_report.hash_after.slice(0, 6)}`) : null,
         h('button', { class: 'btn sm' + (sugg.length ? ' primary' : ''), title: 'Procura simetrias que faltam (ex.: o mesmo resistor/diodo no outro gate) e propõe completar', onclick: async () => { suggOpen = !suggOpen; if (suggOpen) await loadSugg(); render(); } }, `✨ Completar simetria${sugg.length ? ` (${sugg.length})` : ''}`),
@@ -80,7 +83,7 @@ export default {
       (P?.netlist.components || []).forEach((c) => {
         const added = !!isAdded(c.ref);
         tb.append(h('tr', { class: state.sel.refs.has(c.ref) ? 'sel' : '', onclick: (ev) => pickComp(c.ref, ev.shiftKey, 'nl') },
-          h('td', {}, c.ref, added ? h('span', { class: 'badge', text: 'novo' }) : null), h('td', { text: c.fp }),
+          h('td', {}, c.ref, added ? h('span', { class: 'badge', text: 'novo' }) : null), h('td', {}, c.fp, h('select', { title: 'Símbolo no esquemático', 'aria-label': `Símbolo de ${c.ref}`, style: { marginLeft: '4px', maxWidth: '90px' }, onclick: (ev) => ev.stopPropagation(), onchange: (ev) => upd((e) => { (e.symbols ||= {})[c.ref] = ev.target.value; }) }, Object.entries(P.netlist.symbol_kinds).map(([k, v]) => h('option', { value: k, selected: c.symbol === k, text: v })))),
           h('td', {}, h('input', { type: 'checkbox', checked: c.fixed, 'aria-label': `Travar ${c.ref}`, onchange: () => toggleLock(c) })),
           h('td', { style: { whiteSpace: 'normal' } }, c.pins.map((p) => h('label', { style: { display: 'inline-block', margin: '1px 6px 1px 0', whiteSpace: 'nowrap' } }, p.pad + '→', h('input', { type: 'text', list: 'nl-nets', size: 6, value: p.net, placeholder: '—', style: { borderColor: netColor(p.net) }, onchange: (e) => setNet(c.ref, p.pad, e.target.value.trim()) })))),
           h('td', {}, h('button', { class: 'btn sm danger', 'aria-label': `Remover ${c.ref}`, onclick: (e) => { e.stopPropagation(); removeComp(c.ref); } }, '✕'))));
@@ -127,7 +130,28 @@ export default {
       rows.forEach((row) => {
         let mh = 0;
         row.forEach((ref, ci) => {
-          const c = comps.find((k) => k.ref === ref), half = Math.ceil(c.pins.length / 2), ht = 24 + half * RH + 6, x = 90 + ci * (BW + GX);
+          const c = comps.find((k) => k.ref === ref), x = 90 + ci * (BW + GX), st = cfg.style || 'caixa';
+          const roles = st !== 'caixa' && hasSymbol(c.symbol) ? assignRoles(c.symbol, c.pins.map((p) => p.pad)) : null;
+          if (roles) {      // desenho do símbolo (banco de símbolos): terminais nas bordas; rede e pad ao lado de cada terminal
+            const K = KINDS[c.symbol], ht = K.h + 24; mh = Math.max(mh, ht); pos[ref] = { x, y, ht };
+            const gb = svg('g', { style: 'cursor:pointer' }), sel = state.sel.refs.has(ref);
+            gb.append(svg('rect', { x: x - 2, y, width: BW + 4, height: ht, rx: 4, fill: sel ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'transparent', stroke: sel ? 'var(--accent)' : 'none', 'stroke-width': 2 }),
+              svg('text', { x: x + BW / 2, y: y + 15, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--text)' }, `${ref}  ${c.fp}${c.fixed ? ' 🔒' : ''}`));
+            const sym = drawSym(c.symbol, st); sym.setAttribute('transform', `translate(${x},${y + 22})`); gb.append(sym);
+            gb.addEventListener('click', (ev) => pickComp(ref, ev.shiftKey, 'nl'));
+            Object.entries(K.pins).forEach(([role, [tx, ty]]) => {
+              const padn = roles[role], p = c.pins.find((q) => q.pad === padn); if (!p) return;
+              const left = tx === 0, px = x + tx, py = y + 22 + ty, on = hot && p.net === hot;
+              pinXY[`${ref}.${p.pad}`] = [left ? px - 14 : px + 14, py];
+              gb.append(svg('line', { x1: px, y1: py, x2: left ? px - 14 : px + 14, y2: py, stroke: netColor(p.net), 'stroke-width': on ? 3 : 1.5 }),
+                svg('circle', { cx: left ? px - 14 : px + 14, cy: py, r: on ? 4 : 3, fill: netColor(p.net) }),
+                svg('text', { x: left ? px + 4 : px - 4, y: py - 4, 'text-anchor': left ? 'start' : 'end', 'font-size': 9, fill: 'var(--muted)' }, `${p.pad}${role !== p.pad ? '·' + role : ''}`));
+              const nt = svg('text', { x: left ? px - 20 : px + 20, y: py + 4, 'text-anchor': left ? 'end' : 'start', 'font-size': 11, fill: netColor(p.net), 'font-weight': on ? 700 : 400, style: 'cursor:pointer' }, p.net || '—');
+              nt.addEventListener('click', (ev) => { ev.stopPropagation(); setSel({ net: state.sel.net === p.net ? null : p.net }, 'nl'); }); gb.append(nt);
+            });
+            boxes.append(gb); return;
+          }
+          const half = Math.ceil(c.pins.length / 2), ht = 24 + half * RH + 6;
           mh = Math.max(mh, ht); pos[ref] = { x, y, ht };
           const gb = svg('g', { style: 'cursor:pointer', onclick: null });
           gb.append(svg('rect', { x, y, width: BW, height: ht, rx: 4, fill: 'var(--surface2)', stroke: state.sel.refs.has(ref) ? 'var(--accent)' : 'var(--border)', 'stroke-width': state.sel.refs.has(ref) ? 2.5 : 1 }),
