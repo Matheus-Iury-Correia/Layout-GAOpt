@@ -108,3 +108,4 @@ sem fato novo (coluna "Só reabrir se").
 |---|---|---|---|---|
 | M-01 | Memória separada em semântica (OKF), episódica (API pública do `ai-memory`) e procedural (arquivos versionados); checkpoints SQLite e contexto de até 5 snippets, limitado a 3500 tokens | ADR-007; `verify T-010` PASS (103 testes, Ruff, `.env` ignorado) | **ADOTADA** | requisito ou API oficial incompatível |
 | M-02 | Validar componentes isoladamente antes de integrá-los: ai-memory (health/MCP, páginas/FTS, batch de páginas, hook, handoffs/mensagens, embeddings), LangGraph e SQLite | Ata T-011; ai-memory 3.7.5; adapters ausentes; `verify T-011` PASS (Ruff, 104 testes) | **EM TESTE** | após adapters, captura externa e checkpoint LangGraph estarem instalados e validados |
+| M-03 | Revalidar e encerrar T-008 após escalonamento, sem acessar credenciais | Ata T-008; `verify T-008` PASS no nível 1 (104 testes); `.env` ignorado e fora do índice | **CONCLUÍDA** | — |
