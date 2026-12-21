@@ -10,7 +10,22 @@ A memória de agentes é separada em três tipos. A IA fica restrita ao tooling 
 
 ## Gravação ao finalizar tarefa (ADR-009)
 
-Todo agente, ao terminar uma tarefa (PASS ou escalonamento), grava a ata com `python tools/memoria.py gravar T-xxx`, depois do commit. A página vai para `tarefas/T-xxx.md` (tier semantic). Se o servidor estiver fora do ar, o item fica em `.agent_state/memoria_pendente.jsonl` e `python tools/memoria.py reenviar` o envia depois. Segredos são recusados antes do envio. Ver `tools/memoria.py status` para checar o servidor.
+Todo agente, ao terminar uma tarefa (PASS ou escalonamento), grava dois registros depois do commit:
+
+- `python tools/memoria.py gravar T-xxx`: página semântica `tarefas/T-xxx.md` (ADR-009).
+- `python tools/memoria.py episodio T-xxx`: evento episódico via `POST /hook/batch` (ADR-010).
+
+Se o servidor estiver fora do ar, o item fica em `.agent_state/memoria_pendente.jsonl` e `python tools/memoria.py reenviar` o envia depois. Segredos são recusados antes do envio. `python tools/memoria.py status` checa o servidor.
+
+## Formato do POST /hook/batch (verificado em 2026-12-21, ai-memory 3.7.5)
+
+- Corpo: lista JSON de itens `{"url": ..., "body": ...}`.
+- `url`: `/hook?event=stop&agent=other&session_id=<sessão>&workspace=<ws>&project=<projeto>`. Sem `session_id` o item é descartado; sem `workspace`/`project` cai no projeto `scratch`.
+- `body`: string com o JSON do evento (`hook_event_name`, `session_id`, `cwd`, e os campos de conteúdo).
+- Resposta: `{"accepted": N, "results": [{"index": i, "outcome": "stored"}]}`. Só `stored` conta como gravado.
+- Autenticação: `Authorization: Bearer <token>`, com o token em `<data_dir>/auth-token`. Nunca registre o token.
+
+Recuperação: a busca de páginas (`ai-memory search`) acha as páginas `tarefas/`; observações de sessão aparecem na contagem do `status` e do briefing (`memory_briefing`), não na busca de páginas.
 
 ## Estado e captura
 

@@ -2,13 +2,15 @@
 """Grava no ai-memory a ata de uma tarefa concluída (ADR-009). Ferramenta de desenvolvimento, não do produto.
 
 Uso:
-    python tools/memoria.py gravar T-xxx [--project P] [--workspace W]
-    python tools/memoria.py reenviar             # tenta de novo a fila pendente
+    python tools/memoria.py gravar T-xxx [--project P] [--workspace W]   # página semântica tarefas/T-xxx.md
+    python tools/memoria.py episodio T-xxx [--project P] [--workspace W] # evento episódico via POST /hook/batch (ADR-010)
+    python tools/memoria.py reenviar             # tenta de novo a fila pendente (páginas e episódios)
     python tools/memoria.py pendentes            # quantos itens estão na fila
     python tools/memoria.py status               # o binário e o servidor respondem?
 
 Saídas: 0 gravado | 2 ata ou contrato ausente | 3 servidor indisponível (fila local) | 4 segredo detectado (nada enviado).
 O binário é achado por AI_MEMORY_BIN, depois pelo PATH, depois na pasta padrão de instalação no Windows.
+O token do servidor é lido de <data_dir>/auth-token e nunca é impresso nem gravado.
 """
 from __future__ import annotations
 
@@ -19,6 +21,8 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,6 +31,8 @@ from _common import ROOT, parse_mini_yaml, state_dir  # noqa: E402
 WORKSPACE_DEFAULT = "default"
 QUEUE_NAME = "memoria_pendente.jsonl"
 TIMEOUT_S = 60
+EPISODE_AGENT = "other"             # D-008 do ADR-007: chamadas diretas usam o agente genérico `other`
+DEFAULT_SERVER = "http://127.0.0.1:49374"
 SECRET_PATTERNS = [
     re.compile(r"sk-[A-Za-z0-9_\-]{20,}"),                       # chaves no formato sk-...
     re.compile(r"(?i)(api[_-]?key|token|senha|password|secret)\s*[=:]\s*['\"]?[^\s'\"]{8,}"),
@@ -131,6 +137,112 @@ def queue_pending(payload: dict, state: Path) -> Path:
     return path
 
 
+def data_dir() -> Path:
+    env = os.environ.get("AI_MEMORY_DATA_DIR")
+    if env:
+        return Path(env)
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return Path(local) / "ai-memory"
+
+
+def read_token(directory: Path | None = None) -> str:
+    """Lê o token do servidor. O valor nunca é impresso nem gravado em arquivo do repositório."""
+    path = (directory or data_dir()) / "auth-token"
+    if not path.exists():
+        raise FileNotFoundError(f"token do servidor ausente: {path}")
+    token = path.read_text(encoding="utf-8").strip()
+    if not token:
+        raise FileNotFoundError(f"token do servidor vazio: {path}")
+    return token
+
+
+def server_url() -> str:
+    return os.environ.get("AI_MEMORY_SERVER_URL", DEFAULT_SERVER).rstrip("/")
+
+
+def build_episode(task_id: str, root: Path, project: str, workspace: str, session_id: str) -> dict:
+    """Um item de POST /hook/batch: {url, body}. A URL leva event, agent, session_id, workspace e project;
+    sem session_id o servidor descarta o item, e sem workspace/project o evento cai no projeto `scratch`."""
+    contract = root / "tasks" / f"{task_id}.yaml"
+    ata = root / "memory" / "atas" / f"{task_id}.md"
+    if not contract.exists():
+        raise FileNotFoundError(f"contrato ausente: {contract}")
+    if not ata.exists():
+        raise FileNotFoundError(f"ata ausente: {ata} (escreva a ata antes de registrar o episódio)")
+    task = parse_mini_yaml(contract.read_text(encoding="utf-8"))
+    ata_text = ata.read_text(encoding="utf-8")
+    m = re.search(r"Resultado:\s*(.+)", ata_text)
+    event_body = {
+        "hook_event_name": "Stop",
+        "session_id": session_id,
+        "cwd": root.as_posix(),
+        "task_id": task_id,
+        "task_title": str(task.get("title", task_id)).strip(),
+        "task_goal": str(task.get("goal", "")).strip(),
+        "result": m.group(1).strip() if m else "não informado na ata",
+        "commit": latest_commit(root, task_id),
+    }
+    url = (f"/hook?event=stop&agent={EPISODE_AGENT}&session_id={session_id}"
+           f"&workspace={workspace}&project={project}")
+    return {"url": url, "body": json.dumps(event_body, ensure_ascii=False)}
+
+
+def send_batch(items: list, base_url: str, token: str) -> tuple[bool, str]:
+    """POST /hook/batch com uma lista de {url, body}. Sucesso só com outcome `stored` em todos os itens.
+    O token vai no cabeçalho e não aparece na mensagem devolvida."""
+    full = []
+    for it in items:
+        url = it["url"] if it["url"].startswith("http") else base_url + it["url"]
+        full.append({"url": url, "body": it["body"]})
+    req = urllib.request.Request(f"{base_url}/hook/batch", json.dumps(full).encode("utf-8"),
+                                 {"Content-Type": "application/json", "Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        return False, f"HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:200]}"
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        return False, f"servidor inacessível: {exc.__class__.__name__}"
+    try:
+        results = json.loads(raw).get("results", [])
+    except (ValueError, AttributeError):
+        return False, f"resposta inesperada: {raw[:200]}"
+    outcomes = [r.get("outcome") for r in results]
+    if len(outcomes) == len(items) and all(o == "stored" for o in outcomes):
+        return True, "stored"
+    return False, f"outcomes: {outcomes}"
+
+
+def cmd_episodio(args) -> int:
+    project = args.project or project_from_remote(ROOT)
+    session_id = f"task-{args.task}"
+    try:
+        item = build_episode(args.task, ROOT, project, args.workspace, session_id)
+    except FileNotFoundError as exc:
+        print(f"[ERRO] {exc}")
+        return 2
+    ata_text = (ROOT / "memory" / "atas" / f"{args.task}.md").read_text(encoding="utf-8")
+    leak = find_secret(item["body"] + "\n" + ata_text)     # a ata inteira também é checada, mesmo fora do evento
+    if leak:
+        print(f"[RECUSADO] possível segredo no episódio ou na ata ({leak}); nada foi enviado.")
+        return 4
+    try:
+        token = read_token()
+    except FileNotFoundError as exc:
+        print(f"[PENDENTE] {exc}")
+        queued = queue_pending({"kind": "episodio", "item": item}, state_dir())
+        print(f"           guardado na fila local {queued}.")
+        return 3
+    ok, detail = send_batch([item], server_url(), token)
+    if ok:
+        print(f"[ok] episódio gravado (sessão {session_id}, projeto {project}, workspace {args.workspace})")
+        return 0
+    queued = queue_pending({"kind": "episodio", "item": item}, state_dir())
+    print(f"[PENDENTE] {detail}")
+    print(f"           guardado na fila local {queued}; rode 'python tools/memoria.py reenviar' depois.")
+    return 3
+
+
 def cmd_gravar(args) -> int:
     project = args.project or project_from_remote(ROOT)
     try:
@@ -159,13 +271,25 @@ def cmd_reenviar(_args) -> int:
         return 0
     items = [json.loads(ln) for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
     keep = []
-    for item in items:
-        ok, out = send(item)
+    for entry in items:
+        if entry.get("kind") == "episodio":                 # item de /hook/batch (ADR-010)
+            try:
+                token = read_token()
+            except FileNotFoundError as exc:
+                keep.append(entry)
+                print(f"[PENDENTE] episódio {entry['item']['url'][:60]}: {exc}")
+                continue
+            ok, out = send_batch([entry["item"]], server_url(), token)   # sempre o endereço atual do servidor
+            label = "episódio"
+        else:                                               # página do memory_write_page (ADR-009)
+            payload = entry.get("payload", entry)           # formato antigo: a própria página
+            ok, out = send(payload)
+            label = payload.get("path", "página")
         if ok:
-            print(f"[ok] reenviado: {item['path']}")
+            print(f"[ok] reenviado: {label}")
         else:
-            keep.append(item)
-            print(f"[PENDENTE] {item['path']}: {out}")
+            keep.append(entry)
+            print(f"[PENDENTE] {label}: {out}")
     if keep:
         path.write_text("".join(json.dumps(i, ensure_ascii=False) + "\n" for i in keep), encoding="utf-8")
         return 3
@@ -204,11 +328,17 @@ def main() -> int:
     g.add_argument("task", help="ID da tarefa, ex.: T-018")
     g.add_argument("--project", default=None)
     g.add_argument("--workspace", default=WORKSPACE_DEFAULT)
+    e = sub.add_parser("episodio")
+    e.add_argument("task", help="ID da tarefa, ex.: T-019")
+    e.add_argument("--project", default=None)
+    e.add_argument("--workspace", default=WORKSPACE_DEFAULT)
     sub.add_parser("reenviar")
     sub.add_parser("pendentes")
     sub.add_parser("status")
     args = ap.parse_args()
-    return {"gravar": cmd_gravar, "reenviar": cmd_reenviar, "pendentes": cmd_pendentes, "status": cmd_status}[args.cmd](args)
+    handlers = {"gravar": cmd_gravar, "episodio": cmd_episodio, "reenviar": cmd_reenviar,
+                "pendentes": cmd_pendentes, "status": cmd_status}
+    return handlers[args.cmd](args)
 
 
 if __name__ == "__main__":

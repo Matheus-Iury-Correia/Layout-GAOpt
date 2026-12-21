@@ -1,11 +1,53 @@
 """Testes de tools/memoria.py (ADR-009). Usa um binário falso: não depende do servidor ai-memory."""
 import json
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from tools import memoria as M
+
+TOKEN = "token-de-teste-nao-real-123456"
+RECEIVED: list = []   # itens recebidos pelo servidor de mentira
+
+
+class _Batch(BaseHTTPRequestHandler):
+    def log_message(self, *a):  # silencia o log do http.server
+        pass
+
+    def do_POST(self):
+        if self.path != "/hook/batch":
+            self.send_response(404); self.end_headers(); return
+        if self.headers.get("Authorization") != f"Bearer {TOKEN}":
+            self.send_response(401); self.end_headers(); self.wfile.write(b"auth required"); return
+        items = json.loads(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
+        RECEIVED.extend(items)
+        body = json.dumps({"accepted": len(items), "results": [
+            {"index": i, "outcome": "stored"} for i in range(len(items))]}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def batch_server(tmp_path, monkeypatch):
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Batch)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    data = tmp_path / "ai-memory-data"
+    data.mkdir()
+    (data / "auth-token").write_text(TOKEN + "\n", encoding="utf-8")
+    monkeypatch.setenv("AI_MEMORY_DATA_DIR", str(data))
+    monkeypatch.setenv("AI_MEMORY_SERVER_URL", f"http://127.0.0.1:{srv.server_address[1]}")
+    monkeypatch.setenv("AGENT_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("AI_MEMORY_BIN", str(tmp_path / "sem_binario.exe"))  # não usa o CLI real
+    RECEIVED.clear()
+    yield srv
+    srv.shutdown()
+    srv.server_close()
 
 STUB = '''
 import json, os, sys
@@ -123,3 +165,62 @@ def test_missing_binary_is_reported_not_crashing(tmp_path, monkeypatch):
     monkeypatch.setenv("AI_MEMORY_BIN", str(tmp_path / "nao_existe.exe"))
     ok, out = M.send({"path": "x"}, binary=str(tmp_path / "nao_existe.exe"))
     assert ok is False and out
+
+
+def _episode_args(task="T-999"):
+    return type("A", (), {"task": task, "project": "dono-repo", "workspace": "default"})()
+
+
+def test_build_episode_has_routing_and_result(tmp_path):
+    root = make_repo(tmp_path, ata="# T-999\n\n- Resultado: PASS\n")
+    item = M.build_episode("T-999", root, "dono-repo", "default", "task-T-999")
+    assert item["url"].startswith("/hook?event=stop&agent=other&session_id=task-T-999")
+    assert "workspace=default" in item["url"] and "project=dono-repo" in item["url"]
+    body = json.loads(item["body"])
+    assert body["task_id"] == "T-999" and body["result"] == "PASS" and body["hook_event_name"] == "Stop"
+
+
+def test_episodio_sends_batch_with_token_and_never_echoes_it(batch_server, tmp_path, monkeypatch):
+    root = make_repo(tmp_path)
+    monkeypatch.setattr(M, "ROOT", root)
+    assert M.cmd_episodio(_episode_args()) == 0
+    assert len(RECEIVED) == 1
+    assert RECEIVED[0]["url"].startswith(M.server_url() + "/hook?event=stop")
+    assert "session_id=task-T-999" in RECEIVED[0]["url"]
+
+
+def test_send_batch_refuses_wrong_token_without_leaking(batch_server, tmp_path):
+    item = M.build_episode("T-999", make_repo(tmp_path), "dono-repo", "default", "task-T-999")
+    ok, detail = M.send_batch([item], M.server_url(), "token-errado")
+    assert ok is False and "401" in detail and "token-errado" not in detail and TOKEN not in detail
+
+
+def test_episodio_offline_queues_and_reenviar_flushes(batch_server, tmp_path, monkeypatch):
+    root = make_repo(tmp_path)
+    monkeypatch.setattr(M, "ROOT", root)
+    monkeypatch.setenv("AI_MEMORY_SERVER_URL", "http://127.0.0.1:9")   # porta fechada: servidor fora
+    assert M.cmd_episodio(_episode_args()) == 3
+    queue = tmp_path / "state" / M.QUEUE_NAME
+    entry = json.loads(queue.read_text(encoding="utf-8").splitlines()[0])
+    assert entry["kind"] == "episodio" and TOKEN not in queue.read_text(encoding="utf-8")
+    monkeypatch.setenv("AI_MEMORY_SERVER_URL", f"http://127.0.0.1:{batch_server.server_address[1]}")
+    assert M.cmd_reenviar(None) == 0
+    assert not queue.exists() and len(RECEIVED) == 1
+
+
+def test_episodio_refuses_secret_and_queues_nothing(batch_server, tmp_path, monkeypatch):
+    root = make_repo(tmp_path, ata="# T-999\n\n- Resultado: PASS\nchave sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV\n")
+    monkeypatch.setattr(M, "ROOT", root)
+    assert M.cmd_episodio(_episode_args()) == 4
+    assert RECEIVED == [] and not (tmp_path / "state" / M.QUEUE_NAME).exists()
+
+
+def test_missing_token_is_reported_and_queued(tmp_path, monkeypatch):
+    root = make_repo(tmp_path)
+    monkeypatch.setattr(M, "ROOT", root)
+    monkeypatch.setenv("AI_MEMORY_DATA_DIR", str(tmp_path / "vazio"))
+    monkeypatch.setenv("AGENT_STATE_DIR", str(tmp_path / "state"))
+    with pytest.raises(FileNotFoundError, match="token do servidor ausente"):
+        M.read_token(tmp_path / "vazio")
+    assert M.cmd_episodio(_episode_args()) == 3
+    assert (tmp_path / "state" / M.QUEUE_NAME).exists()

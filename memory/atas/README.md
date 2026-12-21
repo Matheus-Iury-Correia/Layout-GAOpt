@@ -20,7 +20,7 @@ Cada tarefa concluída gera `memory/atas/T-xxx.md` (curta: no máximo ~25 linhas
 - <ou "nenhuma">
 ```
 
-Depois do commit, grave a ata no ai-memory: `python tools/memoria.py gravar T-xxx` (ADR-009). Vale para PASS e para escalonamento.
+Depois do commit, grave a ata no ai-memory: `python tools/memoria.py gravar T-xxx` (ADR-009) e o evento episódico `python tools/memoria.py episodio T-xxx` (ADR-010). Vale para PASS e para escalonamento.
 
 Regras:
 - Escreva **fatos úteis para o futuro**, não um diário.
