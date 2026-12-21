@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from engine.drc import check
-from engine.model import (Board, Layout, Placement, Rect, all_placements, courtyard, mm, netlist_hash, pad_net_map, pad_rect,
+from engine.model import (Board, Layout, Placement, Rect, all_placements, courtyard, netlist_hash, pad_net_map, pad_rect,
                           pads_bbox)
 from engine.ordering import heuristic_order, net_features, search_order
 from engine.router import RouteResult, route
@@ -779,7 +779,6 @@ def _run(P, board, cfg, initial, ref, callback, rng, should_stop=None, progress=
                 qd[cell] = ind
         if ev is not None and ev.feasible:
             H.archive.append((ev.area, ev.length, ev.vias, ind))
-            pts = {}
             H.archive = [a for a in H.archive if not any(
                 (b[0] <= a[0] and b[1] <= a[1] and (b[0] < a[0] or b[1] < a[1])) for b in H.archive)]
             if len(H.archive) > 400:
@@ -852,7 +851,7 @@ def _run(P, board, cfg, initial, ref, callback, rng, should_stop=None, progress=
                 cand.sort(key=lambda i: -efficiency(i.ev, P.floor))
                 for src in cand[: cfg.rescue_k]:
                     H.rescues["tried"] += 1
-                    cur, best = src, None
+                    best = None
                     for s in range(1, cfg.rescue_steps + 1):
                         cur2 = spread(P, src, 1 + cfg.rescue_growth * s, rng)
                         ev = P.evaluate(cur2, cfg, retries=1 if s == cfg.rescue_steps else 0)

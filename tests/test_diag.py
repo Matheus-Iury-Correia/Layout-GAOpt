@@ -1,7 +1,6 @@
 """Roteamento a 45°: geometria exata do DRC, equivalência do modo ortogonal e fuzz de regras."""
 import math
 import random
-import re
 
 import numpy as np
 
@@ -72,7 +71,6 @@ def test_orthogonal_mode_has_no_diagonals_and_diag_is_shorter():
 def test_diag_fuzz_rules_drc_clean():
     """Regras aleatórias (folga, largura, alta tensão entre classes, plano ou não): completo => DRC limpo, antes e depois do cleanup."""
     rnd = random.Random(11)
-    trk = re.compile(r":[TV]\d+")
     checked = 0
     for it in range(14):
         c = rnd.choice([100_000, 200_000, 350_000, 600_000, 1_000_000])

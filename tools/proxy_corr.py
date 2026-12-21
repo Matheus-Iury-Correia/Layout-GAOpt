@@ -1,6 +1,6 @@
 """Quanto cada estimativa barata prevê do resultado do roteamento? Correlação de Spearman em layouts apertados.
 Uso: python tools/proxy_corr.py inverter|halfbridge N [squeeze]"""
-import json, sys, time
+import sys
 from pathlib import Path
 import numpy as np
 from scipy.stats import spearmanr

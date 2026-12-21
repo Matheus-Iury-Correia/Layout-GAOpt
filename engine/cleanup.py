@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from engine.model import Board, Placement, all_placements, pad_net_map, pad_rect
-from engine.router import Track, Via
+from engine.router import Track
 
 
 def _on_seg(p, t: Track) -> bool:

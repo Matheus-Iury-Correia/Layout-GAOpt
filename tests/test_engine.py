@@ -12,8 +12,8 @@ from engine.ga import GAConfig, Problem, best_solution, efficiency, hv2d, refere
 from engine.model import (Board, Component, Footprint, Layout, Net, Pad, Placement, Rect, mm, netlist_hash,
                           pad_rect, validate_board)
 from engine.router import route
-from engine.rules import ClassRule, Rules
-from engine.synth import R0603, make_chain, make_halfbridge, make_inverter
+from engine.rules import Rules
+from engine.synth import make_chain, make_halfbridge, make_inverter
 
 DATA = Path(__file__).parent / "data" / "fenolite_routed"
 HB_XS = [(-9, 6), (-9, -6), (0, 0), (8, 8), (8, -8), (-3, 12), (-3, -12), (10, 0), (14, 4), (14, -4)]
@@ -160,7 +160,6 @@ def test_penalized_mode_scores_partial_routes():
     b, _ = make_chain(5)
     P = Problem(b)
     rng = np.random.default_rng(1)
-    pl = {f"R{k}": Placement(0, 0) for k in range(5)}
     ind = P.random_ind(rng)
     # força roteamento incompleto com orçamento de expansão minúsculo
     pen = P.evaluate(ind, GAConfig(mode="penalized", max_expand=3))

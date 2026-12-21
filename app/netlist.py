@@ -36,8 +36,6 @@ def apply_netlist(board: Board, initial: dict, edit: dict | None):
     comps = {c.ref: c for c in board.components}
     order = [c.ref for c in board.components]
     pins: dict[tuple[str, str], str] = {(r, p): n.name for n in board.nets for r, p in n.pins}
-    nets = {n.name: n for n in board.nets}
-
     for ref in edit.get("remove") or []:
         if ref not in comps:
             raise ValueError(f"remover: componente {ref} inexistente")

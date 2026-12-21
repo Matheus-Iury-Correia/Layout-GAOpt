@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from engine.model import Board, Layout, Placement, Rect, all_placements, courtyard, pad_net_map, pad_rect
+from engine.model import Board, Layout, Rect, all_placements, courtyard, pad_net_map, pad_rect
 
 
 @dataclass(frozen=True)

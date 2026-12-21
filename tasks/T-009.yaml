@@ -1,0 +1,40 @@
+id: T-009
+title: "Corrigindo o lint Ruff preexistente"
+tier: standard
+depends_on: []
+goal: "Remover os diagnósticos F401 e F841 existentes para desbloquear a verificação completa do repositório, preservando o comportamento."
+memory_refs: [ADR-003, GLOSSARIO]
+files_allowed:
+  - app/magic.py
+  - app/netlist.py
+  - engine/cleanup.py
+  - engine/drc.py
+  - engine/ga.py
+  - engine/router.py
+  - tests/test_diag.py
+  - tests/test_engine.py
+  - tools/ablation.py
+  - tools/bateria.py
+  - tools/ordem_ripup.py
+  - tools/proxy_corr.py
+  - tasks/T-009.yaml
+  - memory/atas/T-009.md
+forbidden:
+  - engine/__init__.py
+  - .gitignore
+  - memory/adr/*
+signatures: []
+spec:
+  - "Corrigir somente os 20 diagnósticos Ruff F401/F841 já observados nos arquivos permitidos; não executar correções automáticas inseguras sem revisar cada alteração."
+  - "Remover imports e atribuições sem uso sem alterar a lógica, resultados, aleatoriedade, roteamento ou compatibilidade de resultados do GA."
+  - "Não alterar engine/__init__.py nem RESULT_COMPAT."
+  - "ruff check . deve terminar sem diagnósticos."
+  - "A suíte pytest completa deve passar."
+acceptance_commands:
+  - python -m ruff check .
+acceptance_notes:
+  - "O gate verify executa a suíte pytest completa; comparar o diff para confirmar que as mudanças de produção só eliminam referências comprovadamente sem uso."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 30000

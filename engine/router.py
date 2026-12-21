@@ -21,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from engine.model import (ROUTABLE, Board, Placement, Rect, all_placements, courtyard, pad_net_map,
+from engine.model import (Board, Placement, Rect, all_placements, courtyard, pad_net_map,
                           pad_rect)
 
 
@@ -401,7 +401,7 @@ class _Session:
         cr = self.rules.rule(cls)
         cu = self.copper.setdefault(net, [])
         for k in range(len(path) - 1):
-            (l0, i0, j0), (l1, i1, j1) = path[k], path[k + 1]
+            (l0, i0, j0), (l1, _, _) = path[k], path[k + 1]
             if l1 == NL or l0 != l1:
                 c = self.center(i0, j0)
                 if any(v.at == c for v in ns.vias):

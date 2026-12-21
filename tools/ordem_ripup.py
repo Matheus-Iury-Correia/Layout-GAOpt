@@ -1,5 +1,5 @@
 """Efeito da ordem inicial sobre o rip-up: completude, tentativas de rip-up e tempo, em layouts apertados."""
-import sys, time, os
+import sys, time
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

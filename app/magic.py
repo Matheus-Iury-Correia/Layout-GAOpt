@@ -147,7 +147,7 @@ def suggest(base: Board, edited: Board) -> list[dict]:
                             bad.add(n1)
                         phi[n1] = n2
             internal: dict[str, str] = {}
-            ok, adds, why_nets, ipins = True, [], [], {}
+            ok, adds, ipins = True, [], {}
             for y in members:
                 pins = {}
                 for pd in comp[y].fp.pads:
