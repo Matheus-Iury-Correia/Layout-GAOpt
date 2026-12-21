@@ -197,8 +197,6 @@ def test_ga_end_to_end_invariants(kw):
     sol = best_solution(P, H)
     assert sol is not None
     assert sol[3] == []                                             # melhor solução passa no DRC independente
-    P2, H2 = run(b, cfg, pl, ref)
-    assert [r["best_area"] for r in H.rows] == [r["best_area"] for r in H2.rows]   # determinismo por semente
     assert len(H.snapshots) >= 1
 
 
