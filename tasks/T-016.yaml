@@ -1,0 +1,45 @@
+id: T-016
+title: "Implementando a camada segura de memória dos agentes"
+tier: standard
+depends_on: [T-015]
+goal: "Preparar captura episódica e bloco de memória limitado antes de conectar LangGraph ao provedor."
+memory_refs: [ADR-007, ADR-008, docs/MEMORIA, T-011]
+files_allowed:
+  - tools/agent_memory.py
+  - tests/test_agent_memory.py
+  - tasks/T-016.yaml
+  - memory/atas/T-016.md
+  - memory/DECISOES.md
+forbidden:
+  - engine/*
+  - app/*
+  - web/*
+  - pyproject.toml
+  - .env
+  - .agent_state/*
+signatures:
+  - "def build_memory_block(summary: str, snippets: list[str], count_tokens: Callable[[str], int]) -> str"
+  - "def make_lifecycle_event(workspace: str, project: str, actor: str, session_id: str, cwd: str, event_id: str, event_name: str) -> dict[str, object]"
+  - "def post_lifecycle_batch(items: list[dict[str, object]], server_url: str, auth_token: str, timeout: float = 10.0) -> dict[str, object]"
+spec:
+  - "Usar apenas a biblioteca padrão do Python 3.10+; não importar nem invocar LangChain, LangGraph ou provedor LLM nesta tarefa."
+  - "build_memory_block recebe resumo semântico e snippets episódicos já ordenados por relevância, inclui no máximo os cinco primeiros e usa o count_tokens fornecido para limitar o bloco completo a 3500 tokens."
+  - "Ao exceder o teto, reduzir primeiro o resumo, depois remover snippets começando pelos menos relevantes; preservar a ordem dos restantes e lançar erro explícito se nem um bloco vazio couber."
+  - "Memória procedural continua em arquivos versionados e não é obtida nem substituída pelo conteúdo episódico."
+  - "make_lifecycle_event aceita somente session-start ou session-end e gera item no formato documentado para POST /hook/batch, com workspace e project explícitos, agent=other, extension=langgraph e source_event explícito."
+  - "Gerar ingest_key SHA-256 conforme o contrato oficial, incluindo producer, actor, agent, session_id, source_event e event_id; reuso do mesmo evento produz a mesma chave e IDs diferentes produzem chaves diferentes."
+  - "Eventos contêm somente session_id e cwd no body; não capturar prompts, argumentos/resultados de ferramentas, texto livre, chaves ou tokens."
+  - "post_lifecycle_batch envia JSON por HTTP ao endpoint /hook/batch usando Authorization Bearer sem expor o token em retornos, erros ou logs; erros HTTP e respostas inválidas devem ser explícitos."
+  - "Preservar acknowledgements parciais da API; o chamador é responsável por reter e reenviar itens não confirmados sem alterar suas chaves."
+  - "Testes usam somente IDs, tokens, conteúdos sintéticos e servidor HTTP local; nunca chamam ai-memory real nem LLM."
+  - "Não adicionar dependências, acessar o banco interno do ai-memory, editar .env ou alterar o produto PCB."
+acceptance_commands:
+  - python -m pytest tests/test_agent_memory.py -q
+  - python tools/verify.py
+acceptance_notes:
+  - "Usar a documentação oficial do external lifecycle para o contrato wire; se o servidor instalado divergir, registrar e escalar em vez de inventar campos."
+  - "Não instalar extras LangChain/LangGraph até captura, separação das memórias e limite de contexto estarem implementados e testados."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 25000
