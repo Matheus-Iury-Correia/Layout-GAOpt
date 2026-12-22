@@ -23,3 +23,15 @@ Estimativa por inspeção do transcript (sem contador exato de tokens):
 
 ## Fluxo de pesquisa → implementação
 `T-031…T-041` (pesquisa, paralelas) → `T-042` síntese (tabela de regras candidatas) → `T-043` ADR-012 + contratos `T-044…` → execução por operários → eu reviso `verify` + ata.
+
+## Atualizar-se rápido
+`python tools/atualizar.py` (fetch + commits novos + estado de cada tarefa pela ata + escalonamentos + últimas decisões, ~60 linhas).
+Depois ler só `memory/INDEX.md` e as atas novas. Skill pessoal equivalente: `atualize-se-do-projeto` (proposta ao usuário).
+
+## Pontos críticos dos contratos (revisão por simulação de operário)
+1. Base de escopo: `verify` compara com a branch local `develop`; se estiver velha, acusa dezenas de arquivos "fora do escopo". Sempre `git fetch && git checkout -B agent/T-xxx origin/develop` (ou `verify --base origin/develop`).
+2. Colisão de IDs (T-/ADR-) entre agentes em paralelo: reservar faixas (pesquisa T-030..T-049) e conferir `ls tasks memory/adr` antes de criar.
+3. Pesquisa exige web: operário sem busca deve escalar, nunca preencher números de memória.
+4. O `verify` roda a suíte completa em tarefas de pesquisa: usar `--quick` (nenhum código muda).
+5. Orçamento de tokens de pesquisa subiu para 60000 (8 páginas + tabela); síntese e ADR (critical) seguem 30000, lendo só Digests.
+6. Aceitação de pesquisa só checa formato; qualidade depende do Revisor (amostrar 3 números contra a fonte).
