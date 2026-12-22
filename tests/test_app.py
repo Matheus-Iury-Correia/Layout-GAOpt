@@ -219,3 +219,23 @@ def test_netlist_suggest_endpoint(srv):
     with pytest.raises(urllib.error.HTTPError) as e:
         post(base, "/api/netlist/suggest", {"board": "halfbridge", "scenario": {"netlist": {"remove": ["ZZ"]}}})
     assert e.value.code == 400
+
+
+def test_quadros_ao_vivo_e_solucao_parcial():
+    """Quadros antigos perdem trilhas (memória) e o quadro final vira solução parcial não verificada."""
+    from app.controller import LIVE_KEEP_FULL, RunManager
+    m = RunManager.__new__(RunManager)
+
+    class R:
+        frames: list = []
+
+        def push(self, *_a):
+            pass
+    r = R()
+    r.frames = []
+    for g in range(LIVE_KEEP_FULL + 2):
+        m._add_frame(r, {"gen": g, "tracks": [1], "vias": [2], "area": 1.0, "length": 2.0, "n_vias": 0, "hv": 0.1, "t": g, "evals": g})
+    assert all(not f["tracks"] for f in r.frames[:-LIVE_KEEP_FULL])
+    assert all(f["tracks"] for f in r.frames[-LIVE_KEEP_FULL:])
+    s = m._frame_solution(r.frames[-1])
+    assert s["drc"] == -1 and s["partial"] and "gen" not in s
