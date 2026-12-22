@@ -94,7 +94,8 @@ export default {
       // adicionar componente
       const lib = P?.netlist.footprints.filter((f) => !f.thru) || [];
       const ref = h('input', { type: 'text', size: 6, placeholder: 'Ref (ex.: C9)' });
-      const fp = h('select', {}, lib.map((f) => h('option', { value: f.name, text: f.name })));
+      const fams = [...new Set(lib.map((f) => f.family || (f.source === 'placa' ? 'Da placa' : 'Outros')))];
+      const fp = h('select', { 'aria-label': 'Footprint' }, fams.map((fam) => h('optgroup', { label: fam }, lib.filter((f) => (f.family || (f.source === 'placa' ? 'Da placa' : 'Outros')) === fam).map((f) => h('option', { value: f.name, title: f.desc || '', text: f.desc ? `${f.name} · ${f.desc}` : f.name })))));
       const pinsBox = h('span');
       const drawPins = () => { const f = lib.find((x) => x.name === fp.value); pinsBox.replaceChildren(...(f?.pads || []).map((p) => h('label', { style: { margin: '0 6px 0 0' } }, p + '→', h('input', { type: 'text', list: 'nl-nets', size: 6, 'data-pad': p })))); };
       fp.addEventListener('change', drawPins); drawPins();

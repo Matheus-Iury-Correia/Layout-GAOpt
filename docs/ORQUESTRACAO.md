@@ -22,4 +22,4 @@ Estimativa por inspeção do transcript (sem contador exato de tokens):
 7. Usar modelos baratos para `simple`/pesquisa (ver `docs/PAPEIS_AGENTES.md`); o forte só em `critical`, síntese e revisão.
 
 ## Fluxo de pesquisa → implementação
-`T-031…T-041` (pesquisa, paralelas) → `T-042` síntese (tabela de regras candidatas) → `T-043` ADR-009 + contratos `T-044…` → execução por operários → eu reviso `verify` + ata.
+`T-031…T-041` (pesquisa, paralelas) → `T-042` síntese (tabela de regras candidatas) → `T-043` ADR-012 + contratos `T-044…` → execução por operários → eu reviso `verify` + ata.

@@ -19,3 +19,9 @@ completo em `tests/cases/falhas/` (mover o JSON para `tests/cases/` o transforma
 | BUG-H1 | router 45° | trilha diagonal 0,168 < 0,200 mm | quadrado por célula não cobria a faixa | corrigido | `tests/test_diag.py` |
 | BUG-H2 | ga.py | placement ignorava folga de classe/HV | `component_gap` escalar | corrigido (`gapm`) | fuzz de `test_diag.py` |
 | BUG-H3 | app | `NaN` no JSON quebrava o navegador | `best_area` sem solução | corrigido (`clean()`) | `test_infeasible_scenario…` |
+
+## BUG-006 / BUG-012 — execução longa sem resultado (corrigidos)
+- Sintoma: inversor 45° (600 avaliações, 900 s) terminava como "falhou — vigia de tempo" e o painel Layout mostrava só o inicial.
+- Causas: relógio de `max_seconds` começava depois do ponto de referência (~66 s) e da população inicial (100–150 s); resultados só no `final`; vigia matava o processo sem salvar nada.
+- Correção: relógio desde o início, população inicial interrompível, quadros ao vivo por SSE, parada suave antes do kill, solução parcial (drc=-1) quando o processo morre, cache em disco do ponto de referência.
+- Pendente: teste automático do salvamento parcial; execução de 150 s ainda gasta ~125 s até a 1ª geração (inversor, 2 núcleos).

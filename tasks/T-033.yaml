@@ -30,4 +30,4 @@ acceptance_notes:
 budget:
   max_attempts: 2
   max_minutes: 40
-  max_tokens: 30000
+  max_tokens: 60000
