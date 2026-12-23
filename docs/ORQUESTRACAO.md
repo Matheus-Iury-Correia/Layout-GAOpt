@@ -39,7 +39,7 @@ Depois ler só `memory/INDEX.md` e as atas novas. Skill pessoal equivalente: `at
 ## Achados da tarefa-teste T-044 (eu como operário)
 1. `files_allowed` precisa incluir o próprio `tasks/T-xxx.yaml` e as saídas geradas (ex.: `experiments/*.json`), senão o escopo reprova.
 2. Tarefas independentes (`depends_on` sem relação) **não podem compartilhar arquivo**: `tests/test_tools_smoke.py` reprova. Se tocar em arquivo de outra tarefa, declare `depends_on`.
-3. `memory/DECISOES.md` não pode estar em `files_allowed` de várias tarefas (quebra a disjunção) e o escopo reprova se faltar: **o orquestrador registra a decisão depois do merge**; o operário descreve a decisão na ata. (O passo "linha em DECISOES" do AGENTS.md vale para o orquestrador.)
+3. `memory/DECISOES.md` é arquivo compartilhado: **o operário não o edita** (quebra escopo e disjunção). Ele escreve na ata `- Decisão: <ID> | <decisão> | <evidência>`; `tools/decisao.py consolidar` (script, sem LLM, também chamado por `tools/atualizar.py`) copia para a tabela. Custo de tokens do orquestrador: zero.
 4. Tarefa que gera contratos reserva a faixa de IDs (T-050+) para não colidir com outras.
 5. `python -m ruff check .` exige ruff instalado no ambiente do operário; sem ele o gate falha por ambiente, não por código.
 6. Base do escopo: `--base origin/develop` (develop local desatualizado reprova por escopo).

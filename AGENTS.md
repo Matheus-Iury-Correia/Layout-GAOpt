@@ -31,7 +31,7 @@ Ferramenta **local, em Python**, que reduz a **área total de uma PCB** reposici
 - **Experimentos** passam por `tools/ablation.py`: ele usa o cache (`experiments/cache/`, chave = placa + configuração
   completa + `RESULT_COMPAT`) e registra em `experiments/registro.jsonl`. Mudou operador, semente, roteador ou regra?
   Aumente `RESULT_COMPAT` em `engine/__init__.py`. Mudança só de desempenho exige teste de equivalência e não aumenta.
-- **Ao terminar:** acrescente a linha em `memory/DECISOES.md` (status + evidência). Decisão de projeto → ADR novo.
+- **Ao terminar:** escreva na SUA ata uma linha `- Decisão: <ID> | <decisão> | <evidência>` (status + evidência); **não edite `memory/DECISOES.md`** — `python tools/decisao.py consolidar` (sem LLM; roda no `tools/atualizar.py`) copia para lá. Decisão de projeto → ADR novo.
 - Baterias longas: blocos de ≤ 10 min no primeiro plano (processos em segundo plano morrem com a sessão).
 
 ## Memória dos agentes de desenvolvimento

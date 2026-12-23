@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import ROOT, load_task  # noqa: E402
+from decisao import consolidar  # noqa: E402
 
 
 def sh(*cmd: str) -> str:
@@ -24,6 +25,9 @@ def main() -> int:
     ap.add_argument("--desde", default="HEAD")
     a = ap.parse_args()
     subprocess.run(["git", "fetch", "-q"], cwd=ROOT, capture_output=True)
+    n = consolidar()
+    if n:
+        print(f"== {n} decisão(ões) das atas acrescentada(s) a memory/DECISOES.md (commitar junto)")
     print("== commits novos em", a.base, "desde", a.desde)
     print(sh("git", "log", "--oneline", f"{a.desde}..{a.base}", "-n", "25") or "(nenhum)")
     print("== tarefas (id | tier | estado pela ata | depende)")
