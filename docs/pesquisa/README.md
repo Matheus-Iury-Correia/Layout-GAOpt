@@ -27,6 +27,6 @@ Total máximo: 160 linhas. Exemplo de formato: `P-00-exemplo.md`.
 | Infra de memória | T-030 | (recuperar Digests; `memoria.py digest`) |
 | Física/elétrica | T-031 corrente, T-032 isolação, T-033 térmica, T-034 laço de potência/gate drive | P-01 a P-04 |
 | Fabricação/montagem | T-035 DFA, T-036 vias, T-037 pads/máscara, T-038 trilhas, T-039 depanelização, T-040 contorno, T-041 capacidades | P-05 a P-11 |
-| Decisão | T-042 síntese, T-043 ADR-012 + contratos de implementação T-044… | P-12 |
+| Decisão | T-042 síntese, T-043 ADR-012 + contratos de implementação T-050… | P-12 |
 
 Paralelismo: T-031…T-040 são independentes (podem rodar em sessões separadas); T-041 espera T-036 e T-038; T-042 espera todas.

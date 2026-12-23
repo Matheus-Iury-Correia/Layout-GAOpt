@@ -2,15 +2,15 @@ id: T-043
 title: "ADR-012 e decomposição das regras de fabricação e física"
 tier: critical
 depends_on: [T-042]
-goal: "ADR com a política de entrada de regras novas (perfis, classes por corrente/tensão) e contratos de implementação T-044 em diante."
+goal: "ADR com a política de entrada de regras novas (perfis, classes por corrente/tensão) e contratos de implementação T-050 em diante."
 memory_refs: [ADR-004, ADR-006, GLOSSARIO, docs/pesquisa, docs/PLANO_DFM_E_NETLIST]
 files_allowed:
   - memory/adr/ADR-012-regras-de-fabricacao-e-fisica.md
-  - tasks/T-044.yaml
-  - tasks/T-045.yaml
-  - tasks/T-046.yaml
-  - tasks/T-047.yaml
-  - tasks/T-048.yaml
+  - tasks/T-050.yaml
+  - tasks/T-051.yaml
+  - tasks/T-052.yaml
+  - tasks/T-053.yaml
+  - tasks/T-054.yaml
   - memory/atas/T-043.md
 forbidden:
   - engine/*
@@ -22,7 +22,7 @@ spec:
   - "Ler apenas docs/pesquisa/P-12-sintese-regras.md (e tools/memo.py para os Digests citados nela)."
   - "ADR-012: perfis de fabricação (padrão e avançado), derivação de largura/folga por corrente e tensão, onde cada tipo de regra entra (Rules, DRC, roteador, objetivo do GA), política de RESULT_COMPAT e de valores placeholder."
   - "Respeitar R-01 (grade 0.25 mm), R-02 (sem C/C++), R-05, R-06, a regra de netlist do AGENTS.md e a ausência de novas dependências."
-  - "Gerar de 3 a 5 contratos T-044 a T-048, cada um com files_allowed estreitos, testes de aceitação e budget; a primeira onda deve ser as regras de maior valor e menor risco da síntese."
+  - "Gerar de 3 a 5 contratos T-050 a T-054, cada um com files_allowed estreitos, testes de aceitação e budget; a primeira onda deve ser as regras de maior valor e menor risco da síntese."
   - "Cada contrato referencia só os Digests necessários em memory_refs."
 acceptance_commands:
   - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
