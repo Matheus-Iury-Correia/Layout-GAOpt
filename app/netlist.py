@@ -9,7 +9,8 @@ Formato da edição (JSON):
    "lock": ["U1"], "unlock": ["J1"],
    "place": [{"ref": "C9", "x": 12.5, "y": 8.0, "rot": 90}],       # posição inicial (mm) escolhida arrastando no layout
    "symbols": {"Q1": "nmos"}}                                      # só apresentação do esquemático (não entra no hash)
-Ordem de aplicação: remove → add → connect → lock/unlock. Nunca altera o objeto recebido."""
+Ordem de aplicação: remove → add → connect → unlock → place → lock (posicionar e travar na mesma edição).
+`notes` {ref: motivo} é só apresentação (≤300 caracteres; fora do hash). Nunca altera o objeto recebido."""
 from __future__ import annotations
 
 import dataclasses
@@ -37,7 +38,7 @@ def footprints(board: Board) -> dict:
 
 def apply_netlist(board: Board, initial: dict, edit: dict | None):
     """(nova placa, novo `initial`, relatório). Levanta ValueError com mensagem clara em edição inválida."""
-    rep = {"removed": [], "added": [], "dropped_nets": [], "created_nets": [], "warnings": [],
+    rep = {"removed": [], "added": [], "dropped_nets": [], "created_nets": [], "warnings": [], "frozen": [],
            "hash_before": netlist_hash(board), "hash_after": None}
     initial = dict(initial)
     if is_empty(edit):
@@ -90,14 +91,6 @@ def apply_netlist(board: Board, initial: dict, edit: dict | None):
         else:
             pins.pop((ref, pad), None)
 
-    for ref in edit.get("lock") or []:
-        if ref not in comps:
-            raise ValueError(f"travar: componente {ref} inexistente")
-        p = initial.get(ref)
-        if comps[ref].fixed is None:
-            if p is None:
-                raise ValueError(f"travar {ref}: sem posição inicial para fixar")
-            comps[ref] = dataclasses.replace(comps[ref], fixed=p)
     for ref in edit.get("unlock") or []:
         if ref not in comps:
             raise ValueError(f"destravar: componente {ref} inexistente")
@@ -121,6 +114,17 @@ def apply_netlist(board: Board, initial: dict, edit: dict | None):
         if not (region.x0 <= x <= region.x1 and region.y0 <= y <= region.y1):
             rep["warnings"].append(f"{ref} posicionado fora da região da placa; o GA vai movê-lo")
         initial[ref] = Placement(x, y, rot, 0)
+
+    for ref in edit.get("lock") or []:
+        if ref not in comps:
+            raise ValueError(f"travar: componente {ref} inexistente")
+        p = initial.get(ref)
+        if comps[ref].fixed is None:
+            if p is None:
+                raise ValueError(f"travar {ref}: sem posição inicial para fixar")
+            comps[ref] = dataclasses.replace(comps[ref], fixed=p)
+    notes = {r: str(t)[:300] for r, t in (edit.get("notes") or {}).items() if r in comps and str(t).strip()}
+    rep["frozen"] = [{"ref": r, "note": notes.get(r, "")} for r in order if comps[r].fixed is not None]
 
     # reconstrói as nets (mantém classe/plano das existentes; novas usam a classe padrão)
     by_net: dict[str, list[tuple[str, str]]] = {}
@@ -156,12 +160,12 @@ def apply_netlist(board: Board, initial: dict, edit: dict | None):
     return out, {r: p for r, p in initial.items() if r in comps}, rep
 
 
-def netlist_json(board: Board, symbols: dict | None = None) -> dict:
+def netlist_json(board: Board, symbols: dict | None = None, notes: dict | None = None) -> dict:
     """Estado da netlist para a tabela e o esquemático (`symbols` = trocas de símbolo escolhidas pelo usuário)."""
     nm = {(r, p): n.name for n in board.nets for r, p in n.pins}
     symbols = symbols or {}
     return {
-        "components": [{"ref": c.ref, "fp": c.fp.name, "fixed": c.fixed is not None,
+        "components": [{"ref": c.ref, "fp": c.fp.name, "fixed": c.fixed is not None, "note": str((notes or {}).get(c.ref, ""))[:300],
                         "symbol": symbols.get(c.ref) if symbols.get(c.ref) in SYM.SYMBOLS else
                         SYM.default_symbol(c.ref, c.fp.name, [p.name for p in c.fp.pads]),
                         "pins": [{"pad": p.name, "net": nm.get((c.ref, p.name), ""), "thru": p.thru} for p in c.fp.pads]}

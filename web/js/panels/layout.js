@@ -124,6 +124,15 @@ export default {
         d.warnings = j.warnings; d.setup = { ...j, board: d.board }; state.bus.emit('draft', 'layout');
       } catch (e) { toast('Posição inválida: ' + e.message); }
     }
+    sv.addEventListener('keydown', (e) => {     // L: trava/destrava a peça selecionada na posição atual (posicionar + travar)
+      if ((e.key === 'l' || e.key === 'L') && cfg.sol === 'draft' && state.sel.refs.size === 1) {
+        const c = data?.components.find((k) => k.ref === [...state.sel.refs][0]); if (!c) return; e.preventDefault();
+        const nl = (state.draft.scenario.netlist ||= { remove: [], add: [], connect: [], lock: [], unlock: [], place: [] });
+        nl.lock = (nl.lock || []).filter((r) => r !== c.ref); nl.unlock = (nl.unlock || []).filter((r) => r !== c.ref);
+        if (c.fixed) nl.unlock.push(c.ref); else { nl.lock.push(c.ref); setPlace(c.ref, c.x, c.y, c.rot); return; }
+        clearTimeout(pvTimer); pvTimer = setTimeout(preview, 100); return;
+      }
+    });
     sv.addEventListener('keydown', (e) => {
       if ((e.key !== 'r' && e.key !== 'R') || cfg.sol !== 'draft' || state.sel.refs.size !== 1) return;
       const c = data?.components.find((k) => k.ref === [...state.sel.refs][0]); if (!c || c.fixed) return;
