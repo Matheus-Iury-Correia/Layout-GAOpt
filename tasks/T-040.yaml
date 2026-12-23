@@ -17,15 +17,16 @@ signatures: []
 spec:
   - "Tema: Keepout de borda para cobre e componentes; furos de fixação (diâmetro, keepout de cobre/componente, arruela); slots e cantos internos (raio da fresa); tolerâncias de contorno e de furo; espessuras de placa padrão; empilhamento de 2 e 4 camadas e planos de referência; materiais FR-4 (Tg, CTI) e quando considerar substrato metálico (IMS) para potência; limite de peso de cobre por fabricante."
   - "Pesquisa focada: use WebSearch em modo standard e abra no máximo 8 páginas; prefira norma/nota de aplicação/datasheet/documentação de fabricante a blogs."
-  - "Antes de pesquisar, rode python tools/memo.py com os briefs de memory_refs (só os Digests) e leia memory/atas dos briefs já feitos; não repita o que já está lá."
-  - "Entregue docs/pesquisa/P-10-tema.md no formato de docs/pesquisa/README.md (Digest ate 25 linhas, tabela de parametros com 6 colunas, fontes com URL, lacunas)."
+  - "Antes de pesquisar: git fetch e git checkout -B agent/T-040 origin/develop; python tools/breaker.py start T-040; rode python tools/memo.py com os P-NN dos briefs em memory_refs ou citados na spec (se não houver, pule) e leia só as atas deles."
+  - "Entregue docs/pesquisa/P-10-contorno-mecanica.md no formato de docs/pesquisa/README.md (Digest até 25 linhas, tabela de parâmetros com 6 colunas, fontes com URL, lacunas). Se não existir campo em engine/rules.py para a coluna campo sugerido, proponha um nome novo e marque (novo)."
   - "Todo número precisa de unidade, fonte e confiança A (norma/datasheet) B (nota de fabricante) C (estimativa/blog); valores sem fonte entram como C e marcados placeholder."
-  - "Publique o Digest como página OKF no ai-memory (nome pesquisa/P-10, tags do tema) usando as ferramentas MCP memory_* do catálogo; se o servidor estiver indisponível, registre BLOCKED na ata e siga só com o arquivo."
+  - "Cole o Digest (até 20 linhas) na seção Digest da ata e conclua pelo passo 6 do AGENTS.md (python tools/memoria.py gravar e episodio); se imprimir PENDENTE, informe na resposta final. Se houver decisão de projeto, escreva na ata uma linha - Decisão: <ID> | <decisão> | <evidência> (não edite DECISOES.md)."
   - "Não edite engine, app ou web; não leia .env; sem dados reais de clientes. Escreva a ata curta (memory/atas/T-xxx.md) com as armadilhas e as perguntas em aberto."
 acceptance_commands:
   - python tools/pesquisa_check.py docs/pesquisa/P-10-contorno-mecanica.md
   - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
 acceptance_notes:
+  - "Gate: python tools/verify.py --task T-040 --quick --base origin/develop (suíte completa é desnecessária: nenhum código muda); se faltar ruff no ambiente, o gate de lint é ignorado."
   - "Revisor confere por amostragem 3 números da tabela contra a fonte citada; qualquer número sem fonte reprova."
 budget:
   max_attempts: 2

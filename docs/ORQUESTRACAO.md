@@ -43,3 +43,11 @@ Depois ler só `memory/INDEX.md` e as atas novas. Skill pessoal equivalente: `at
 4. Tarefa que gera contratos reserva a faixa de IDs (T-050+) para não colidir com outras.
 5. `python -m ruff check .` exige ruff instalado no ambiente do operário; sem ele o gate falha por ambiente, não por código.
 6. Base do escopo: `--base origin/develop` (develop local desatualizado reprova por escopo).
+
+## Achados da tarefa-teste T-031 (pesquisa; eu como operário sem o contexto do orquestrador)
+1. Os contratos de pesquisa tinham texto residual: nome de arquivo genérico (`P-01-tema.md` ≠ `files_allowed`), instrução antiga de gravar no ai-memory por MCP (conflitava com `tools/memoria.py`) e `memo.py` apontando para briefs que não estavam em `memory_refs`. Corrigido em T-032..T-042 (gerar contratos por script e conferir por `grep` no fim; um `replace` com placeholder que não casa falha em silêncio).
+2. Faltava dizer: criar a branch a partir de `origin/develop`, `breaker start`, o gate certo para pesquisa (`verify --quick --base origin/develop`) e a linha `- Decisão:` da ata. Agora está em cada contrato.
+3. A coluna "campo sugerido" convida a inventar campos de `Rules`; o contrato manda marcar `(novo)` quando o campo não existe em `engine/rules.py`.
+4. Fontes web trazem fórmulas como imagem: o operário precisa recalcular e marcar `derivado`; o brief P-01 faz isso e declara a lacuna (norma paga não lida). O Revisor deve amostrar os números "derivado" com calculadora externa.
+5. `tools/memoria.py gravar` sem `ai-memory` instalado só guarda na fila local (PENDENTE): aceitável, mas o operário deve citar isso na resposta final.
+6. Ainda aberto: nenhum gate checa a linha `- Decisão:` nem que cada número do Digest tem unidade/fonte (só a tabela é validada).
