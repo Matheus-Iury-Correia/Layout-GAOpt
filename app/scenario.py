@@ -139,7 +139,7 @@ def describe(board: Board, sc: dict | None = None, initial: dict | None = None) 
     from app.serializers import board_info, layout_json
     b, ini, rep = apply_full(board, initial or {}, sc)
     R = b.rules
-    extra = {"netlist": netlist_json(b, ((sc or {}).get("netlist") or {}).get("symbols")), "netlist_report": rep, "base_netlist_hash": netlist_hash(board)}
+    extra = {"netlist": netlist_json(b, ((sc or {}).get("netlist") or {}).get("symbols"), ((sc or {}).get("netlist") or {}).get("notes")), "netlist_report": rep, "base_netlist_hash": netlist_hash(board)}
     if initial is not None:
         extra.update(info=board_info(b), initial=layout_json(b, ini))
     return {**extra,

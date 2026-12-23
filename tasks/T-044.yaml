@@ -1,0 +1,39 @@
+id: T-044
+title: "Congelar componentes com comentário e medir o efeito na convergência"
+tier: standard
+depends_on: [T-009]
+goal: "O engenheiro congela a posição de um ou mais componentes (travar no lugar com comentário de motivo) e há medição de que congelar ajuda ou atrapalha a convergência do GA com 1 e com 2 componentes lado a lado."
+memory_refs: [ADR-011, GLOSSARIO, R-06]
+files_allowed:
+  - app/netlist.py
+  - app/scenario.py
+  - web/js/panels/netlist.js
+  - web/js/panels/layout.js
+  - tools/congelar_exp.py
+  - experiments/congelar_halfbridge.json
+  - tasks/T-044.yaml
+  - tests/test_congelar.py
+  - docs/CONGELAR.md
+  - memory/atas/T-044.md
+forbidden:
+  - engine/*
+  - .env
+  - pyproject.toml
+signatures:
+  - "def apply_netlist(board, initial, edit) -> tuple"
+spec:
+  - "Ordem de aplicação das edições: remove, add, connect, unlock, place, lock (posicionar e travar a peça na mesma edição)."
+  - "Campo notes: {ref: texto} só de apresentação (até 300 caracteres), fora do hash; o relatório lista as peças congeladas com o comentário."
+  - "Interface: caixa de comentário ao travar na tabela; tecla L no painel Layout trava/destrava a peça selecionada na posição atual."
+  - "Experimento tools/congelar_exp.py: halfbridge, 1 chave travada e depois 2 chaves lado a lado, mesma rotação, folga de 1 mm ou mais entre elas, comparadas ao caso livre com as mesmas sementes e avaliações; relatar viabilidade, melhor área, comprimento, vias e hipervolume."
+  - "Não alterar o engine: se o resultado exigir mudança no engine, registrar na ata e escalar."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_congelar.py -q
+acceptance_notes:
+  - "Gate: python tools/verify.py --task T-044 --base origin/develop deve dar PASS."
+  - "Conclusão do experimento (ajuda, neutro ou piora) registrada em docs/CONGELAR.md e em DECISOES.md com a evidência."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 60000

@@ -84,7 +84,9 @@ export default {
         const added = !!isAdded(c.ref);
         tb.append(h('tr', { class: state.sel.refs.has(c.ref) ? 'sel' : '', onclick: (ev) => pickComp(c.ref, ev.shiftKey, 'nl') },
           h('td', {}, c.ref, added ? h('span', { class: 'badge', text: 'novo' }) : null), h('td', {}, c.fp, h('select', { title: 'Símbolo no esquemático', 'aria-label': `Símbolo de ${c.ref}`, style: { marginLeft: '4px', maxWidth: '90px' }, onclick: (ev) => ev.stopPropagation(), onchange: (ev) => upd((e) => { (e.symbols ||= {})[c.ref] = ev.target.value; }) }, Object.entries(P.netlist.symbol_kinds).map(([k, v]) => h('option', { value: k, selected: c.symbol === k, text: v })))),
-          h('td', {}, h('input', { type: 'checkbox', checked: c.fixed, 'aria-label': `Travar ${c.ref}`, onchange: () => toggleLock(c) })),
+          h('td', {}, h('input', { type: 'checkbox', checked: c.fixed, 'aria-label': `Travar ${c.ref}`, onchange: () => toggleLock(c) }),
+            c.fixed ? h('input', { type: 'text', maxlength: 300, placeholder: 'motivo (opcional)', value: c.note || '', 'aria-label': `Motivo da trava de ${c.ref}`, style: { display: 'block', width: '120px', marginTop: '2px' },
+              onchange: (ev) => upd((e) => { (e.notes ||= {})[c.ref] = ev.target.value; }) }) : null),
           h('td', { style: { whiteSpace: 'normal' } }, c.pins.map((p) => h('label', { style: { display: 'inline-block', margin: '1px 6px 1px 0', whiteSpace: 'nowrap' } }, p.pad + '→', h('input', { type: 'text', list: 'nl-nets', size: 6, value: p.net, placeholder: '—', style: { borderColor: netColor(p.net) }, onchange: (e) => setNet(c.ref, p.pad, e.target.value.trim()) })))),
           h('td', {}, h('button', { class: 'btn sm danger', 'aria-label': `Remover ${c.ref}`, onclick: (e) => { e.stopPropagation(); removeComp(c.ref); } }, '✕'))));
       });
@@ -137,7 +139,7 @@ export default {
             const K = KINDS[c.symbol], ht = K.h + 24; mh = Math.max(mh, ht); pos[ref] = { x, y, ht };
             const gb = svg('g', { style: 'cursor:pointer' }), sel = state.sel.refs.has(ref);
             gb.append(svg('rect', { x: x - 2, y, width: BW + 4, height: ht, rx: 4, fill: sel ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'transparent', stroke: sel ? 'var(--accent)' : 'none', 'stroke-width': 2 }),
-              svg('text', { x: x + BW / 2, y: y + 15, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--text)' }, `${ref}  ${c.fp}${c.fixed ? ' 🔒' : ''}`));
+              svg('text', { x: x + BW / 2, y: y + 15, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--text)' }, `${ref}  ${c.fp}${c.fixed ? ' 🔒' : ''}`, c.fixed && c.note ? svg('title', {}, c.note) : null));
             const sym = drawSym(c.symbol, st); sym.setAttribute('transform', `translate(${x},${y + 22})`); gb.append(sym);
             gb.addEventListener('click', (ev) => pickComp(ref, ev.shiftKey, 'nl'));
             Object.entries(K.pins).forEach(([role, [tx, ty]]) => {
@@ -156,7 +158,7 @@ export default {
           mh = Math.max(mh, ht); pos[ref] = { x, y, ht };
           const gb = svg('g', { style: 'cursor:pointer', onclick: null });
           gb.append(svg('rect', { x, y, width: BW, height: ht, rx: 4, fill: 'var(--surface2)', stroke: state.sel.refs.has(ref) ? 'var(--accent)' : 'var(--border)', 'stroke-width': state.sel.refs.has(ref) ? 2.5 : 1 }),
-            svg('text', { x: x + BW / 2, y: y + 15, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--text)' }, `${ref}  ${c.fp}${c.fixed ? ' 🔒' : ''}`));
+            svg('text', { x: x + BW / 2, y: y + 15, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--text)' }, `${ref}  ${c.fp}${c.fixed ? ' 🔒' : ''}`, c.fixed && c.note ? svg('title', {}, c.note) : null));
           gb.addEventListener('click', (ev) => pickComp(ref, ev.shiftKey, 'nl'));
           c.pins.forEach((p, k) => {
             const left = k < half, row2 = left ? k : k - half, py = y + 28 + row2 * RH, px = left ? x : x + BW;
@@ -209,7 +211,7 @@ export default {
     }
 
     async function init() { try { if (await ensure()) { E(); changed(); } } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, 'Erro: ' + e.message)); } }
-    const off = [state.bus.on('selection', (src) => { if (src !== 'nl-silent') render(); })];
+    const off = [state.bus.on('draft', (src) => { if (src === 'layout') { P = D()?.setup || P; err = ''; renderHead(); loadSugg(); render(); } }), state.bus.on('selection', (src) => { if (src !== 'nl-silent') render(); })];
     renderHead(); init();
     return { destroy() { clearTimeout(timer); off.forEach((f) => f()); root.remove(); }, resize() {} };
   },
