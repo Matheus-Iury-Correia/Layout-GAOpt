@@ -45,3 +45,9 @@ O agente operário nunca recebe histórico bruto nem traces completos. O adaptad
 Se o conjunto exceder o teto, reduzir o resumo primeiro e preservar os snippets por ordem de relevância. O limite se aplica ao bloco de memória, não ao prompt inteiro. Traces capturados permanecem armazenados no `ai-memory`, sujeitos à sanitização e às políticas de captura do servidor.
 
 Antes de conectar qualquer LLM, a captura, a separação dos três tipos e o limite de contexto precisam estar implementados e testados. Modelos do Freebuff só entram depois que existir uma CLI ou API invocável documentada.
+
+## Checklist de registro (anti-falha-silenciosa)
+- Fonte da verdade: `memory/memoria/T-xxx.json` (versionado) = página e episódio gravados com o hash da ata. Fila local `.agent_state/` é só tentativa de reenvio (por cópia/worktree).
+- `python tools/memoria.py pendentes` (checklist), `reenviar` (envia a fila e grava marcadores), `marcar T-xxx` (tarefas antigas já conferidas no servidor).
+- `tools/verify.py --task` e `tools/atualizar.py` imprimem `>>> AVISO` / contagem de atas pendentes. O CLI com código 0 mas erro no texto (`isError`) conta como falha.
+- Token do servidor: `AI_MEMORY_DATA_DIR` (ou pasta padrão do SO). Não verificado: o formato exato de saída do `ai-memory call` em erro (heurística por texto).

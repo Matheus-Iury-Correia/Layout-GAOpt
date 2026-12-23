@@ -33,7 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import ROOT, load_task, state_dir, tail  # noqa: E402
 
-ALWAYS_ALLOWED = ("memory/atas/*", "memory/ESCALONAMENTOS.md")
+ALWAYS_ALLOWED = ("memory/atas/*", "memory/ESCALONAMENTOS.md", "memory/memoria/*")
 
 # Blocos da suíte: os testes mais longos ficam isolados para o paralelismo ser equilibrado.
 # Medido com 16 CPUs: ~335 s em série; com estes blocos o tempo de parede cai para a duração do maior.
@@ -193,6 +193,20 @@ def run_suite(jobs: int, fail_fast: bool, max_lines: int) -> tuple[bool, str, li
     return False, "suíte completa", raw
 
 
+def aviso_memoria(task_id: str) -> None:
+    """Avisos (não reprovam) para não deixar a ata ou o registro no ai-memory passarem em silêncio."""
+    if not (ROOT / "memory" / "atas" / f"{task_id}.md").exists():
+        print(f">>> AVISO: falta a ata memory/atas/{task_id}.md (obrigatória ao concluir a tarefa)")
+        return
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from memoria import faltando  # noqa: PLC0415
+    miss = dict(faltando()).get(task_id)
+    if miss:
+        print(f">>> AVISO: ai-memory ainda sem {' e '.join(miss)} de {task_id}: rode `python tools/memoria.py gravar {task_id}` "
+              f"e `python tools/memoria.py episodio {task_id}` e faça commit de memory/memoria/{task_id}.json. "
+              "Se o servidor estiver indisponível, a tarefa continua no checklist (`python tools/memoria.py pendentes`).")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--task", help="ID do contrato, ex.: T-001")
@@ -278,6 +292,8 @@ def main() -> int:
     (sd / "last_failure.txt").write_text(
         "\n\n".join(raw_failures) if failed else "", encoding="utf-8"
     )
+    if getattr(args, "task", None):
+        aviso_memoria(args.task)
     print("VERIFY: FAIL" if failed else "VERIFY: PASS")
     return 1 if failed else 0
 

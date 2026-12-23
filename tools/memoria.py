@@ -5,7 +5,8 @@ Uso:
     python tools/memoria.py gravar T-xxx [--project P] [--workspace W]   # página semântica tarefas/T-xxx.md
     python tools/memoria.py episodio T-xxx [--project P] [--workspace W] # evento episódico via POST /hook/batch (ADR-010)
     python tools/memoria.py reenviar             # tenta de novo a fila pendente (páginas e episódios)
-    python tools/memoria.py pendentes            # quantos itens estão na fila
+    python tools/memoria.py pendentes            # checklist: atas sem página/episódio registrados (derivado das atas)
+    python tools/memoria.py marcar T-xxx ...     # marca como gravado (tarefas antigas, já conferidas no servidor)
     python tools/memoria.py status               # o binário e o servidor respondem?
 
 Saídas: 0 gravado | 2 ata ou contrato ausente | 3 servidor indisponível (fila local) | 4 segredo detectado (nada enviado).
@@ -15,6 +16,7 @@ O token do servidor é lido de <data_dir>/auth-token e nunca é impresso nem gra
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -30,6 +32,7 @@ from _common import ROOT, parse_mini_yaml, state_dir  # noqa: E402
 
 WORKSPACE_DEFAULT = "default"
 QUEUE_NAME = "memoria_pendente.jsonl"
+MARKER_DIR = "memory/memoria"       # marcadores versionados: provam o que já foi para o ai-memory (checklist)
 TIMEOUT_S = 60
 EPISODE_AGENT = "other"             # D-008 do ADR-007: chamadas diretas usam o agente genérico `other`
 DEFAULT_SERVER = "http://127.0.0.1:49374"
@@ -38,6 +41,46 @@ SECRET_PATTERNS = [
     re.compile(r"(?i)(api[_-]?key|token|senha|password|secret)\s*[=:]\s*['\"]?[^\s'\"]{8,}"),
     re.compile(r"MINHA_CHAVE_API\s*=\s*\S+"),
 ]
+
+
+def ata_sha(task_id: str, root: Path | None = None) -> str:
+    """Hash do conteúdo da ata (o marcador só vale para esta versão da ata)."""
+    root = root or ROOT
+    ata = root / "memory" / "atas" / f"{task_id}.md"
+    return hashlib.sha256(ata.read_bytes()).hexdigest()[:16] if ata.exists() else ""
+
+
+def read_marker(task_id: str, root: Path | None = None) -> dict:
+    p = (root or ROOT) / MARKER_DIR / f"{task_id}.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def write_marker(task_id: str, kind: str, sha: str, root: Path | None = None, origem: str = "enviado") -> Path:
+    """Registra no repositório que `kind` (pagina|episodio) desta ata foi gravado. Sem segredos, sem conteúdo da ata."""
+    root = root or ROOT
+    p = root / MARKER_DIR / f"{task_id}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    m = read_marker(task_id, root)
+    m[kind] = {"ata_sha": sha, "origem": origem}
+    p.write_text(json.dumps(m, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    return p
+
+
+def faltando(root: Path | None = None) -> list[tuple[str, list[str]]]:
+    """Checklist derivado das atas (e não da fila local): [(tarefa, [itens que faltam])].
+    Falta `pagina`/`episodio` se não há marcador ou se a ata mudou depois de gravada."""
+    root = root or ROOT
+    out = []
+    for ata in sorted((root / "memory" / "atas").glob("T-*.md")):
+        t = ata.stem
+        m, sha = read_marker(t, root), ata_sha(t, root)
+        miss = [k for k in ("pagina", "episodio") if m.get(k, {}).get("ata_sha") != sha]
+        if miss:
+            out.append((t, miss))
+    return out
 
 
 def default_binary() -> str | None:
@@ -126,7 +169,8 @@ def send(payload: dict, binary: str | None = None) -> tuple[bool, str]:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, f"falha ao chamar ai-memory: {exc}"
     out = ((p.stdout or "") + (p.stderr or "")).strip()
-    return p.returncode == 0, out[-300:]
+    falhou = re.search(r'"isError"\s*:\s*true|^\s*(error|erro)\b', out, flags=re.I | re.M)   # código 0 com erro no texto
+    return p.returncode == 0 and not falhou, out[-300:]
 
 
 def queue_pending(payload: dict, state: Path) -> Path:
@@ -141,15 +185,19 @@ def data_dir() -> Path:
     env = os.environ.get("AI_MEMORY_DATA_DIR")
     if env:
         return Path(env)
-    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    return Path(local) / "ai-memory"
+    cands = []
+    if os.environ.get("LOCALAPPDATA"):
+        cands.append(Path(os.environ["LOCALAPPDATA"]) / "ai-memory")
+    cands += [Path.home() / "AppData" / "Local" / "ai-memory", Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "ai-memory",
+              Path.home() / "Library" / "Application Support" / "ai-memory"]
+    return next((c for c in cands if (c / "auth-token").exists()), cands[0])
 
 
 def read_token(directory: Path | None = None) -> str:
     """Lê o token do servidor. O valor nunca é impresso nem gravado em arquivo do repositório."""
     path = (directory or data_dir()) / "auth-token"
     if not path.exists():
-        raise FileNotFoundError(f"token do servidor ausente: {path}")
+        raise FileNotFoundError(f"token do servidor ausente: {path} (defina AI_MEMORY_DATA_DIR com a pasta que contém auth-token)")
     token = path.read_text(encoding="utf-8").strip()
     if not token:
         raise FileNotFoundError(f"token do servidor vazio: {path}")
@@ -230,14 +278,16 @@ def cmd_episodio(args) -> int:
         token = read_token()
     except FileNotFoundError as exc:
         print(f"[PENDENTE] {exc}")
-        queued = queue_pending({"kind": "episodio", "item": item}, state_dir())
+        queued = queue_pending({"kind": "episodio", "task": args.task, "ata_sha": ata_sha(args.task), "item": item}, state_dir())
         print(f"           guardado na fila local {queued}.")
         return 3
+    sha = ata_sha(args.task)
     ok, detail = send_batch([item], server_url(), token)
     if ok:
-        print(f"[ok] episódio gravado (sessão {session_id}, projeto {project}, workspace {args.workspace})")
+        write_marker(args.task, "episodio", sha)
+        print(f"[ok] episódio gravado (sessão {session_id}, projeto {project}, workspace {args.workspace}); marcador em {MARKER_DIR}/ — faça commit dele")
         return 0
-    queued = queue_pending({"kind": "episodio", "item": item}, state_dir())
+    queued = queue_pending({"kind": "episodio", "task": args.task, "ata_sha": sha, "item": item}, state_dir())
     print(f"[PENDENTE] {detail}")
     print(f"           guardado na fila local {queued}; rode 'python tools/memoria.py reenviar' depois.")
     return 3
@@ -254,11 +304,15 @@ def cmd_gravar(args) -> int:
     if leak:
         print(f"[RECUSADO] possível segredo no conteúdo ({leak}); nada foi enviado. Remova da ata e tente de novo.")
         return 4
+    sha = ata_sha(args.task)
+    if "sem commit com este id" in payload["body"]:
+        print(f"[aviso] nenhum commit começa com '{args.task}:' — a página sai sem o commit; use mensagens '{args.task}: ...'")
     ok, out = send(payload)
     if ok:
-        print(f"[ok] gravado: {payload['path']} (projeto {project}, workspace {args.workspace})")
+        write_marker(args.task, "pagina", sha)
+        print(f"[ok] gravado: {payload['path']} (projeto {project}, workspace {args.workspace}); marcador em {MARKER_DIR}/ — faça commit dele")
         return 0
-    queued = queue_pending(payload, state_dir())
+    queued = queue_pending({"kind": "pagina", "task": args.task, "ata_sha": sha, "payload": payload}, state_dir())
     print(f"[PENDENTE] ai-memory indisponível: {out}")
     print(f"           guardado na fila local {queued}; rode 'python tools/memoria.py reenviar' depois.")
     return 3
@@ -286,6 +340,8 @@ def cmd_reenviar(_args) -> int:
             ok, out = send(payload)
             label = payload.get("path", "página")
         if ok:
+            if entry.get("task") and entry.get("ata_sha"):
+                write_marker(entry["task"], "episodio" if entry.get("kind") == "episodio" else "pagina", entry["ata_sha"])
             print(f"[ok] reenviado: {label}")
         else:
             keep.append(entry)
@@ -298,10 +354,26 @@ def cmd_reenviar(_args) -> int:
 
 
 def cmd_pendentes(_args) -> int:
+    """Checklist: atas cuja página ou episódio ainda não têm marcador válido (independe da fila local)."""
     path = state_dir() / QUEUE_NAME
-    n = len([ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]) if path.exists() else 0
-    print(f"{n} item(ns) pendente(s)")
-    return 0 if n == 0 else 3
+    fila = len([ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]) if path.exists() else 0
+    miss = faltando()
+    for t, itens in miss:
+        print(f"  {t}: falta {' e '.join(itens)}")
+    print(f"{len(miss)} tarefa(s) sem registro completo no ai-memory; {fila} item(ns) na fila local desta cópia")
+    return 3 if miss else 0
+
+
+def cmd_marcar(args) -> int:
+    """Marca como já gravado (por quem verificou no servidor), p.ex. tarefas antigas: marcar T-008 T-009 --origem declarado."""
+    for t in args.tasks:
+        if not (ROOT / "memory" / "atas" / f"{t}.md").exists():
+            print(f"[ERRO] ata ausente: {t}")
+            return 2
+        for k in ("pagina", "episodio"):
+            write_marker(t, k, ata_sha(t), origem=args.origem)
+        print(f"[ok] {t} marcada ({args.origem})")
+    return 0
 
 
 def cmd_status(_args) -> int:
@@ -334,10 +406,13 @@ def main() -> int:
     e.add_argument("--workspace", default=WORKSPACE_DEFAULT)
     sub.add_parser("reenviar")
     sub.add_parser("pendentes")
+    m = sub.add_parser("marcar")
+    m.add_argument("tasks", nargs="+")
+    m.add_argument("--origem", default="declarado")
     sub.add_parser("status")
     args = ap.parse_args()
     handlers = {"gravar": cmd_gravar, "episodio": cmd_episodio, "reenviar": cmd_reenviar,
-                "pendentes": cmd_pendentes, "status": cmd_status}
+                "pendentes": cmd_pendentes, "marcar": cmd_marcar, "status": cmd_status}
     return handlers[args.cmd](args)
 
 

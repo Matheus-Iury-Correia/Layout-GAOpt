@@ -124,7 +124,7 @@ def test_gravar_offline_queues_and_reenviar_flushes(tmp_path, stub, monkeypatch)
     monkeypatch.setenv("STUB_RC", "0")
     assert M.cmd_reenviar(None) == 0
     assert not queue.exists()
-    assert M.cmd_pendentes(None) == 0
+    assert M.faltando(root) == [("T-999", ["episodio"])]      # a página saiu e ganhou marcador; o episódio ainda falta
 
 
 def test_reenviar_keeps_items_that_still_fail(tmp_path, stub, monkeypatch):
@@ -224,3 +224,39 @@ def test_missing_token_is_reported_and_queued(tmp_path, monkeypatch):
         M.read_token(tmp_path / "vazio")
     assert M.cmd_episodio(_episode_args()) == 3
     assert (tmp_path / "state" / M.QUEUE_NAME).exists()
+
+
+# --- checklist derivado das atas (marcadores versionados) ---------------------------------------------------------
+
+def test_checklist_sem_marcador_e_marcador_invalidado_por_ata_nova(tmp_path):
+    root = make_repo(tmp_path)
+    assert M.faltando(root) == [("T-999", ["pagina", "episodio"])]
+    sha = M.ata_sha("T-999", root)
+    M.write_marker("T-999", "pagina", sha, root)
+    M.write_marker("T-999", "episodio", sha, root)
+    assert M.faltando(root) == []
+    ata = root / "memory" / "atas" / "T-999.md"
+    ata.write_text(ata.read_text(encoding="utf-8") + "\n- ajuste depois de gravar\n", encoding="utf-8")
+    assert M.faltando(root) == [("T-999", ["pagina", "episodio"])]       # ata mudou: precisa gravar de novo
+
+
+def test_gravar_ok_escreve_marcador_e_falha_nao(tmp_path, stub, monkeypatch):
+    root = make_repo(tmp_path)
+    monkeypatch.setattr(M, "ROOT", root)
+    assert M.cmd_gravar(type("A", (), {"task": "T-999", "project": "p", "workspace": "default"})()) == 0
+    assert "pagina" in M.read_marker("T-999", root) and "episodio" not in M.read_marker("T-999", root)
+
+
+def test_falha_na_fila_nao_gera_marcador(tmp_path, monkeypatch):
+    root = make_repo(tmp_path)
+    monkeypatch.setattr(M, "ROOT", root)
+    monkeypatch.setenv("AI_MEMORY_BIN", str(tmp_path / "nao-existe"))
+    assert M.cmd_gravar(type("A", (), {"task": "T-999", "project": "p", "workspace": "default"})()) == 3
+    assert M.read_marker("T-999", root) == {}
+
+
+def test_codigo_zero_com_erro_no_texto_e_falha(tmp_path):
+    bin_ = tmp_path / "fake.py"
+    bin_.write_text('import sys\nprint(\'{"isError": true, "content": "boom"}\')\n', encoding="utf-8")
+    ok, _ = M.send({"path": "x"}, str(bin_))
+    assert not ok

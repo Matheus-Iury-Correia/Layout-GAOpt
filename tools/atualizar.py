@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import ROOT, load_task  # noqa: E402
 from decisao import consolidar  # noqa: E402
+from memoria import faltando  # noqa: E402
 
 
 def sh(*cmd: str) -> str:
@@ -42,6 +43,10 @@ def main() -> int:
         if f.stem in atas:
             res = next((ln.split(":", 1)[1].strip() for ln in atas[f.stem].read_text(encoding="utf-8").splitlines() if ln.startswith("- Resultado")), "ata sem resultado")
         print(f"{f.stem} | {t.get('tier')} | {res[:40]} | {','.join(t.get('depends_on') or []) or '-'}")
+    falta = faltando()
+    print(f"== ai-memory: {len(falta)} ata(s) sem registro completo (python tools/memoria.py pendentes; reenviar/marcar)")
+    if falta:
+        print("   " + ", ".join(f"{t}[{'+'.join(i)}]" for t, i in falta[:20]) + (" ..." if len(falta) > 20 else ""))
     print("== escalonamentos recentes")
     print("\n".join(sh("tail", "-n", "5", str(ROOT / "memory" / "ESCALONAMENTOS.md")).splitlines()))
     print("== últimas decisões (DECISOES.md)")

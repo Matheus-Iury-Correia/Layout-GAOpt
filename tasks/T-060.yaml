@@ -1,0 +1,38 @@
+id: T-060
+title: "Visualização 3D aproximada de pontos de calor (heatmap)"
+tier: standard
+depends_on: [T-033]
+goal: "Painel que mostra em 3D, sobre o layout, um mapa de calor aproximado para localizar gargalos térmicos; não influencia o otimizador."
+memory_refs: [ADR-004, GLOSSARIO, P-03]
+files_allowed:
+  - app/heat.py
+  - app/server.py
+  - web/js/panels/calor.js
+  - web/js/main.js
+  - web/index.html
+  - tests/test_heat.py
+  - docs/CALOR.md
+  - tasks/T-060.yaml
+  - memory/atas/T-060.md
+forbidden:
+  - engine/*
+  - .env
+  - pyproject.toml
+signatures:
+  - "def heat_field(board, layout, power_w: dict, grid_mm: float = 0.5) -> dict"
+spec:
+  - "Aproximação, não simulação: campo 2D de temperatura relativa por difusão simples sobre a grade (fontes = potência por componente, sumidouros = cobre/planos conforme P-03). Sem pretensão de valores absolutos; legenda diz 'relativo'."
+  - "Potência por componente vem do cenário (campo opcional `power_w`, placeholder 0 W) com valor padrão por família de footprint tirado do Digest P-03 (tools/memo.py P-03); documente os valores como placeholder."
+  - "Não altera objetivos, restrições nem RESULT_COMPAT: o motor não importa app/heat.py."
+  - "Offline (R-03) e sem novas dependências: usar Canvas 2D (projeção isométrica) ou SVG; three.js só com ADR próprio e cópia local (escalar se for necessário)."
+  - "Interface: painel dock 'Calor' com rotação do ponto de vista, escala de cor com legenda, lista dos 3 pontos mais quentes e seleção cruzada (clicar no ponto seleciona o componente)."
+  - "Determinismo: mesma entrada gera o mesmo campo; sem uso de random global."
+acceptance_commands:
+  - python -m pytest tests/test_heat.py -q
+acceptance_notes:
+  - "Gate: python tools/verify.py --task T-060 --base origin/develop. Verificação visual: captura de tela do painel anexada à ata."
+  - "Espera T-033 (pesquisa térmica) concluída; sem o Digest P-03 os valores de potência ficam todos placeholder e a ata deve dizer isso."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 60000
