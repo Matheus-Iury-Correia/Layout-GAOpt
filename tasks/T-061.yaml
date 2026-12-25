@@ -1,0 +1,35 @@
+id: T-061
+title: "Pesquisa: convenções de esquemático (Altium, ANSI/IEEE, IEC)"
+tier: standard
+depends_on: []
+goal: "Brief P-13 com as convenções visuais e de organização que um esquemático deve seguir para parecer e funcionar como os do Altium."
+memory_refs: [GLOSSARIO, docs/pesquisa, docs/BIBLIOTECA, docs/FUTURO_ESQUEMATICO]
+files_allowed:
+  - docs/pesquisa/P-13-convencoes-esquematico.md
+  - tasks/T-061.yaml
+  - memory/atas/T-061.md
+  - memory/memoria/T-061.json
+forbidden:
+  - engine/*
+  - .env
+  - pyproject.toml
+signatures: []
+spec:
+  - "Tema: grade e tamanhos (100 mil, comprimento de pino, espaço entre pinos), cores padrão do Altium (corpo, fio, designador, valor, porta de alimentação), símbolos ANSI/IEEE 315 e IEC 60617 de R, C, L, D, LED, MOSFET N/P, BJT NPN/PNP, amp-op, CI genérico, conector, fonte, terra e rótulo VCC; posição de designador e valor; regras de fluxo do sinal (entrada à esquerda, saída à direita, alimentação em cima, terra embaixo); fios ortogonais, junções (pontos), cruzamentos, rótulos de rede e portas de alimentação; como esquemáticos de meia-ponte e driver de gate costumam ser organizados (canais gêmeos alinhados)."
+  - "Numeração: este brief é o P-13 (exceção à regra P-NN = T-(30+NN))."
+  - "Pesquisa focada: WebSearch modo standard, no máximo 8 páginas; prefira documentação do Altium, norma ou nota de aplicação. Sem acesso à web: pare e escale; é proibido preencher números de memória sem fonte."
+  - "Entregue docs/pesquisa/P-13-convencoes-esquematico.md no formato de docs/pesquisa/README.md (Digest até 25 linhas, tabela de 6 colunas, fontes com URL, lacunas); valores numéricos com unidade, fonte e confiança A, B ou C; campo sugerido (novo) quando não existir."
+  - "Inclua no brief uma tabela de cores em hexadecimal (aproximadas das capturas do Altium; marque confiança C se estimadas) e as dimensões dos símbolos em unidades de grade."
+  - "Antes de começar: git fetch e git checkout -B agent/T-061 origin/develop; python tools/breaker.py start T-061; leia memory/INDEX.md e docs/BIBLIOTECA.md; use python tools/memo.py com os P-NN citados (só os Digests)."
+  - "Ao terminar: ata em memory/atas/T-061.md com o Digest/decisões (linha - Decisão: <ID> | <decisão> | <evidência>, sem editar DECISOES.md), commit com prefixo T-061:, python tools/memoria.py gravar T-061 e episodio T-061, e commit do marcador memory/memoria/T-061.json."
+acceptance_commands:
+  - python tools/pesquisa_check.py docs/pesquisa/P-13-convencoes-esquematico.md
+  - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q
+acceptance_notes:
+  - "Revisor confere por amostragem 3 números/cores contra a fonte citada."
+  - "Gate de pesquisa: usar --quick."
+  - "Gate: python tools/verify.py --task T-061 --base origin/develop."
+budget:
+  max_attempts: 2
+  max_minutes: 40
+  max_tokens: 60000

@@ -15,7 +15,7 @@ Total máximo: 160 linhas. Exemplo de formato: `P-00-exemplo.md`.
 ## Passagem de contexto (ai-memory)
 
 1. O operário **lê** só os Digests de `memory_refs` (`python tools/memo.py P-01 P-03`, ou a recuperação do ai-memory; teto 5 trechos / 3500 tokens, ADR-007).
-2. Ao terminar, cola o Digest (≤ 20 linhas) na ata e conclui pelo passo 6 do AGENTS.md (`tools/memoria.py gravar`/`episodio`, ADR-009/010). Numeração: brief P-NN = tarefa T-(30+NN), ex.: P-01 = T-031, P-11 = T-041, P-12 = T-042.
+2. Ao terminar, cola o Digest (≤ 20 linhas) na ata e conclui pelo passo 6 do AGENTS.md (`tools/memoria.py gravar`/`episodio`, ADR-009/010). Numeração: brief P-NN = tarefa T-(30+NN), ex.: P-01 = T-031, P-11 = T-041, P-12 = T-042. Exceção: P-13 (convenções de esquemático) = T-061. Exceção: P-13 (convenções de esquemático) = T-061.
    **Sem acesso à web?** Pare e escale (ata `escalada`): é proibido preencher números de memória sem fonte.
 3. Quem decide (síntese T-042, ADR T-043) lê Digests, nunca briefs completos nem históricos de chat.
 4. Armadilhas e perguntas em aberto vão na ata; decisão de projeto vira ADR (não fica só na memória).

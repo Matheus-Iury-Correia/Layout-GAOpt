@@ -1,0 +1,41 @@
+id: T-064
+title: "Esquemático no estilo Altium na interface, com conferência de simetria"
+tier: standard
+depends_on: [T-063]
+goal: "O painel de netlist mostra o esquemático conectado (símbolos, fios, rótulos, portas de alimentação) com cores e proporções do Altium e ajuda a conferir o botão mágico de simetria."
+memory_refs: [ADR-011, P-13, docs/INTERFACE]
+files_allowed:
+  - web/js/panels/netlist.js
+  - web/js/schematic.js
+  - web/js/symbols.js
+  - web/css/*.css
+  - web/index.html
+  - tests/test_ui_schematic.py
+  - docs/INTERFACE.md
+  - tasks/T-064.yaml
+  - memory/atas/T-064.md
+  - memory/memoria/T-064.json
+forbidden:
+  - engine/*
+  - .env
+  - pyproject.toml
+signatures: []
+spec:
+  - "Renderiza em SVG a geometria do endpoint /api/netlist/schematic com a paleta do P-13 (corpo, fio, designador, valor, portas); o estilo padrão passa a ser Altium (ANSI) e caixa fica como opção. Designador e valor visíveis (ex.: R1 1K), números de pino ao lado dos terminais."
+  - "Interações: zoom e arrastar a vista; clicar numa rede destaca fios e pinos (seleção cruzada com Layout e tabela, como hoje); clicar no símbolo seleciona o componente; passar o mouse mostra footprint, valor e rede."
+  - "Conferir simetria: o botão Completar simetria mostra as sugestões no próprio desenho (componentes e fios propostos em cor e tracejado, aceitar ou recusar por item) e liga e desliga destaque dos pares gêmeos (mesma cor e rótulo A e B) para ver o que falta espelhar."
+  - "Editar pelo desenho: duplo clique no valor edita netlist.values; arrastar de pino a pino cria ligação (netlist.connect). Se for grande demais, entregar só a edição de valor e registrar o restante na ata como pendência."
+  - "Exportar SVG do esquemático (botão); temas claro e escuro legíveis; sem bibliotecas externas (offline, R-03)."
+  - "Teste automatizado: Playwright se estiver disponível, senão teste do módulo de renderização; sem erros de console, número de símbolos e fios igual à geometria, destaque de rede funcionando; captura de tela do inversor e da meia-ponte anexada à ata."
+  - "Antes de começar: git fetch e git checkout -B agent/T-064 origin/develop; python tools/breaker.py start T-064; leia memory/INDEX.md e docs/BIBLIOTECA.md; use python tools/memo.py com os P-NN citados (só os Digests)."
+  - "Ao terminar: ata em memory/atas/T-064.md com o Digest/decisões (linha - Decisão: <ID> | <decisão> | <evidência>, sem editar DECISOES.md), commit com prefixo T-064:, python tools/memoria.py gravar T-064 e episodio T-064, e commit do marcador memory/memoria/T-064.json."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_ui_schematic.py -q
+acceptance_notes:
+  - "Revisor compara a captura com uma referência do Altium (amp-op inversor com R1, R2, C1, fonte e portas VCC/GND) quanto a símbolos, fluxo e rótulos."
+  - "Gate: python tools/verify.py --task T-064 --base origin/develop."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 70000

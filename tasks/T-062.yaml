@@ -1,0 +1,40 @@
+id: T-062
+title: "Banco de símbolos e valores de componentes (R, C, L, D, LED, MOSFET, BJT, CI, conector, alimentação)"
+tier: standard
+depends_on: [T-061, T-009, T-044]
+goal: "Símbolos de esquemático em dados (JSON), com pinos, geometria e estilos ANSI e IEC, mais valor e MPN por componente; os dados substituem o desenho fixo em JavaScript."
+memory_refs: [ADR-011, docs/BIBLIOTECA, P-13]
+files_allowed:
+  - data/symbols/*.json
+  - app/symbols.py
+  - app/netlist.py
+  - web/js/symbols.js
+  - tests/test_symbols_db.py
+  - docs/BIBLIOTECA.md
+  - tasks/T-062.yaml
+  - memory/atas/T-062.md
+  - memory/memoria/T-062.json
+forbidden:
+  - engine/*
+  - .env
+  - pyproject.toml
+signatures: []
+spec:
+  - "Cada símbolo em data/symbols/<tipo>.json: nome, rótulo, papéis de pino (nome, posição em unidades de grade, lado), lista de primitivas (linha, retângulo, círculo, arco, polilinha) por estilo (ansi, iec), tamanho e âncoras do designador e do valor. Tipos mínimos: resistor, capacitor, capacitor polarizado, indutor, diodo, zener, LED, MOSFET N e P, NPN, PNP, amp-op, CI genérico (caixa que cresce com o número de pinos), conector, fonte de tensão, porta de alimentação (VCC, GND) e rótulo de rede."
+  - "app/symbols.py carrega e valida os JSON (pinos únicos, geometria dentro da caixa, papéis existentes) e continua oferecendo default_symbol(ref, footprint, pads); o desenho deixa de ficar fixo em web/js/symbols.js, que passa a renderizar a geometria vinda dos dados (campo symbol_defs no netlist_json)."
+  - "Valor e MPN por componente: edições de cenário netlist.values (mapa ref para texto) e netlist.mpn, só apresentação (fora do hash, até 60 caracteres, como symbols e notes); exibidos no netlist_json e editáveis na tabela."
+  - "Cada footprint de engine/library.py tem símbolo padrão associado por app/symbols.py (somente leitura do engine); teste garante que a ordem de pads cobre todos os papéis de pino."
+  - "Sem novas dependências; offline; PTH continua fora. O engine é proibido: o símbolo padrão por footprint vive em app/symbols.py (mapa família para símbolo), sem tocar em engine/library.py."
+  - "Documente em docs/BIBLIOTECA.md como adicionar um símbolo novo (um JSON mais um teste)."
+  - "Antes de começar: git fetch e git checkout -B agent/T-062 origin/develop; python tools/breaker.py start T-062; leia memory/INDEX.md e docs/BIBLIOTECA.md; use python tools/memo.py com os P-NN citados (só os Digests)."
+  - "Ao terminar: ata em memory/atas/T-062.md com o Digest/decisões (linha - Decisão: <ID> | <decisão> | <evidência>, sem editar DECISOES.md), commit com prefixo T-062:, python tools/memoria.py gravar T-062 e episodio T-062, e commit do marcador memory/memoria/T-062.json."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_symbols_db.py tests/test_library.py -q
+acceptance_notes:
+  - "Revisor abre dois estilos de um mesmo símbolo no navegador (captura de tela na ata) e confere pinos e rótulos."
+  - "Gate: python tools/verify.py --task T-062 --base origin/develop."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 60000

@@ -1,0 +1,38 @@
+id: T-063
+title: "Esquemático conectado: posicionamento automático, fios ortogonais e rótulos"
+tier: standard
+depends_on: [T-062]
+goal: "Módulo determinístico que gera a geometria de um esquemático conectado (símbolos posicionados, fios ortogonais, junções, rótulos de rede, portas de alimentação) a partir da netlist."
+memory_refs: [ADR-011, P-13, GLOSSARIO]
+files_allowed:
+  - app/schematic.py
+  - app/server.py
+  - tests/test_schematic.py
+  - docs/ESQUEMATICO.md
+  - tasks/T-063.yaml
+  - memory/atas/T-063.md
+  - memory/memoria/T-063.json
+forbidden:
+  - engine/*
+  - .env
+  - pyproject.toml
+signatures: []
+spec:
+  - "Função generate(board, netlist_edits, symbols, options) devolve um dict com symbols (ref, tipo, x, y, rotação, espelho), wires (polilinhas ortogonais por rede), junctions, labels (rede e portas de alimentação) e bounds. Unidades de grade do P-13; coordenadas inteiras; sem aleatoriedade global (ordenação estável por nome)."
+  - "Organização: entradas à esquerda e saídas à direita (varredura em largura a partir de redes de entrada e saída ou de pinos de sinal), alimentação em cima e terra embaixo como portas de alimentação (sem fios longos), redes de potência e de alto fan-out usam rótulo de rede em vez de fio; canais gêmeos (app/magic.py, mapa de gêmeos) ficam em linhas alinhadas e com a mesma orientação para conferir a simetria visualmente."
+  - "Fios ortogonais sem atravessar corpos de símbolos; cruzamentos sem junção quando as redes diferem; junção (ponto) só onde a mesma rede se divide."
+  - "Invariante testado: reconstruir a conectividade a partir da geometria desenhada (fios, junções, rótulos, portas) reproduz exatamente a netlist de entrada (mesmo hash de ligações), para halfbridge, inverter e casos de tests/cases/ com edições (adicionar, remover, religar)."
+  - "Também testar: sem sobreposição de símbolos; determinismo (duas chamadas iguais dão o mesmo resultado); tempo razoável (inversor em menos de 2 s)."
+  - "Endpoint POST /api/netlist/schematic (corpo: placa e cenário, como /api/setup/preview) devolve a geometria; documentar o formato em docs/ESQUEMATICO.md. O desenho é só visualização: não altera cenário nem otimizador."
+  - "Antes de começar: git fetch e git checkout -B agent/T-063 origin/develop; python tools/breaker.py start T-063; leia memory/INDEX.md e docs/BIBLIOTECA.md; use python tools/memo.py com os P-NN citados (só os Digests)."
+  - "Ao terminar: ata em memory/atas/T-063.md com o Digest/decisões (linha - Decisão: <ID> | <decisão> | <evidência>, sem editar DECISOES.md), commit com prefixo T-063:, python tools/memoria.py gravar T-063 e episodio T-063, e commit do marcador memory/memoria/T-063.json."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_schematic.py -q
+acceptance_notes:
+  - "Revisor roda o invariante de conectividade nos três casos e confere uma captura do inversor."
+  - "Gate: python tools/verify.py --task T-063 --base origin/develop."
+budget:
+  max_attempts: 2
+  max_minutes: 60
+  max_tokens: 70000

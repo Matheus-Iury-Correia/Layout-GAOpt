@@ -1,7 +1,7 @@
 id: T-060
 title: "Visualização 3D aproximada de pontos de calor (heatmap)"
 tier: standard
-depends_on: [T-033]
+depends_on: [T-033, T-063, T-064]
 goal: "Painel que mostra em 3D, sobre o layout, um mapa de calor aproximado para localizar gargalos térmicos; não influencia o otimizador."
 memory_refs: [ADR-004, GLOSSARIO, P-03]
 files_allowed:

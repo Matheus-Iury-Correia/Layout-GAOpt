@@ -7,3 +7,6 @@
 - BOM, variantes e exportação documental; checagem de ERC leve (pinos sem rede, redes de 1 pino).
 - Biblioteca PTH, modelos 3D e dados DFM por footprint (alturas, polaridade); fora do escopo SMT atual.
 - Regras M-03 (sliver de máscara) e M-08 (antenas) seguem pendentes: ver tarefas T-037 e T-038.
+
+## Entrou na fila (Dez/2026)
+Esquemático conectado no estilo Altium com banco de símbolos em dados: T-061 (pesquisa P-13), T-062 (banco de símbolos, valor e MPN), T-063 (posicionamento automático e fios, com teste de conectividade), T-064 (interface e conferência de simetria). O visualizador de calor 3D (T-060) vem depois deles, porque compartilha arquivos.
