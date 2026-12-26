@@ -10,6 +10,10 @@ tier: simple                      # critical | standard | simple
 depends_on: []
 goal: "Uma frase dizendo o que fica pronto."
 memory_refs: [ADR-003, GLOSSARIO]
+contexto_usuario:                 # pedidos/decisões do usuário que o operário não viu (citar curto, com data)
+  - "Pedido do usuário (26/dez): exemplo."
+artefatos:                        # arquivos do repositório que o operário deve abrir (capturas em docs/referencias/, briefs P-NN)
+  - docs/referencias/exemplo.png
 files_allowed:
   - engine/exemplo/arquivo.py
   - tests/exemplo/test_arquivo.py

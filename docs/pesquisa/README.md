@@ -1,5 +1,7 @@
 # Pesquisas dirigidas (física e fabricação)
 
+**A pesquisa existe para o operário não precisar de contexto de conversa**: tudo que o implementador precisaria adivinhar (unidade, convenção, valor padrão, exemplo numérico) tem de sair daqui como decisão fechada ou caso de referência. Material que só existe no chat (capturas, pedidos do usuário) NÃO é substituído por pesquisa: vai para `docs/referencias/` e é citado no contrato em `artefatos`/`contexto_usuario` (ver `docs/ORQUESTRACAO.md`, "Como crio contratos").
+
 Cada tarefa de pesquisa (T-031 a T-042) produz **um brief** `P-NN-tema.md` aqui. O brief é para ser *consumido por outros agentes*,
 então tem formato fixo e curto (validado por `python tools/pesquisa_check.py <arquivo>`):
 
@@ -7,6 +9,8 @@ então tem formato fixo e curto (validado por `python tools/pesquisa_check.py <a
 |---|---|
 | `## Digest` | até 25 linhas, só fatos com número+unidade+fonte curta. **É o único trecho que circula** (ai-memory e prompts). |
 | `## Parâmetros para o projeto` | tabela de 6 colunas: nome, valor placeholder, unidade, fonte, confiança (A norma/datasheet, B nota de fabricante, C estimativa), campo sugerido em `Rules`. |
+| `## Decisões fechadas para o implementador` | até 12 linhas, uma decisão por linha, no imperativo ("Use 100 mil de grade"), cada uma com a confiança A/B/C. É o que o operário aplica sem reabrir a discussão. Se a pesquisa não consegue fechar algo, escreva "ABERTO: <pergunta>" e o orquestrador decide antes da implementação. |
+| `## Casos de referência` | até 8 linhas `entrada → saída esperada` com números (ex.: "1 oz, 10 °C de subida, 2,4 A → largura ≈ 1 mm"); viram testes do operário. |
 | `## Fontes` | no mínimo 3 URLs, cada uma com "usado para…". |
 | `## Lacunas` | o que não foi confirmado. |
 

@@ -22,6 +22,7 @@ spec:
   - "Todo número precisa de unidade, fonte e confiança A (norma/datasheet) B (nota de fabricante) C (estimativa/blog); valores sem fonte entram como C e marcados placeholder."
   - "Cole o Digest (até 20 linhas) na seção Digest da ata e conclua pelo passo 6 do AGENTS.md (python tools/memoria.py gravar e episodio); se imprimir PENDENTE, informe na resposta final. Se houver decisão de projeto, escreva na ata uma linha - Decisão: <ID> | <decisão> | <evidência> (não edite DECISOES.md)."
   - "Não edite engine, app ou web; não leia .env; sem dados reais de clientes. Escreva a ata curta (memory/atas/T-xxx.md) com as armadilhas e as perguntas em aberto."
+  - "Inclua no brief as seções ## Decisões fechadas para o implementador (até 12 linhas, imperativo, com confiança) e ## Casos de referência (até 8 linhas entrada → saída esperada com números): são o que torna o operário autônomo; pesquisa_check exige as duas."
 acceptance_commands:
   - python tools/pesquisa_check.py docs/pesquisa/P-10-contorno-mecanica.md
   - python -m pytest tests/test_tools_smoke.py -k test_contract_is_valid -q

@@ -4,6 +4,13 @@ tier: standard
 depends_on: [T-061, T-009, T-044]
 goal: "Símbolos de esquemático em dados (JSON), com pinos, geometria e estilos ANSI e IEC, mais valor e MPN por componente; os dados substituem o desenho fixo em JavaScript."
 memory_refs: [ADR-011, docs/BIBLIOTECA, P-13]
+contexto_usuario:
+  - "Usuário (24/dez): o esquemático do app 'está no formato que não conversa com os padrões do Altium'; quer o padrão Altium para configurar o circuito testado e conferir se o botão mágico de simetria funciona."
+  - "Usuário (24/dez): enviou uma captura do Altium (amp-op inversor com C1, R1, R2, V_IN, V_CC e portas de alimentação): é a referência visual; está em docs/referencias/altium_ampop_inversor.png."
+artefatos:
+  - docs/referencias/altium_ampop_inversor.png
+  - docs/pesquisa/P-13-convencoes-esquematico.md
+  - docs/BIBLIOTECA.md
 files_allowed:
   - data/symbols/*.json
   - app/symbols.py

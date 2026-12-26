@@ -4,6 +4,8 @@ tier: standard
 depends_on: []
 goal: "Brief P-13 com as convenções visuais e de organização que um esquemático deve seguir para parecer e funcionar como os do Altium."
 memory_refs: [GLOSSARIO, docs/pesquisa, docs/BIBLIOTECA, docs/FUTURO_ESQUEMATICO]
+artefatos:
+  - docs/referencias/altium_ampop_inversor.png
 files_allowed:
   - docs/pesquisa/P-13-convencoes-esquematico.md
   - tasks/T-061.yaml

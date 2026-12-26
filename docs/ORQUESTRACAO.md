@@ -21,6 +21,19 @@ Estimativa por inspeção do transcript (sem contador exato de tokens):
 6. Cache de desempenho local (`.cache/refpoint/`): evita recomputar o ponto de referência do HV (~66 s no inversor).
 7. Usar modelos baratos para `simple`/pesquisa (ver `docs/PAPEIS_AGENTES.md`); o forte só em `critical`, síntese e revisão.
 
+## Como crio contratos (checklist do orquestrador; revisado em 26/dez)
+Princípio: **o operário não vê esta conversa**. Se o contrato depende de algo que só existe aqui, falha silenciosa garantida. Dois canais cobrem lacunas diferentes:
+- **Conhecimento do mundo** (convenções, números, normas, práticas): vira tarefa de **pesquisa** antes da implementação. O brief P-NN termina com `## Decisões fechadas para o implementador` (o que aplicar sem reabrir) e `## Casos de referência` (entrada → saída esperada, vira teste); `pesquisa_check` exige as duas seções. Pesquisa nova obrigatória sempre que o contrato precisa de uma unidade, convenção ou valor padrão que eu "sei" mas não está em arquivo.
+- **Intenção e material do usuário** (pedidos, capturas, preferências): pesquisa NÃO substitui. Entra por *intake*: (1) arquivo versionado em `docs/referencias/`; (2) contrato com `contexto_usuario` (citação curta e datada do pedido) e `artefatos` (arquivos a abrir); (3) o teste `test_contract_context_is_in_repo` falha se o artefato não existe ou se o contrato cita captura/referência do Altium sem listar `artefatos`.
+Checklist antes de publicar um contrato:
+1. Para cada item do `spec`, quais arquivos ele toca (inclusive chamadores de função cuja assinatura muda)? Todos em `files_allowed`.
+2. Unidades, origem de coordenadas, convenções de pino/nome e valores padrão estão no contrato ou num brief citado em `memory_refs`? Se não, criar pesquisa ou fechar a decisão no `spec`.
+3. Há exemplo numérico (entrada → saída) para cada regra? Senão o operário inventa.
+4. O que o operário não deve decidir está dito ("ABERTO" vira pergunta ao orquestrador, não palpite).
+5. Gate da aceitação roda no ambiente do operário? (ex.: `python -m ruff` sem módulo falha; indicar o binário alternativo).
+6. Tudo que o contrato cita existe no repositório (o teste confere os `artefatos`).
+7. Dependências declaradas (`depends_on`) e arquivos disjuntos entre tarefas independentes.
+
 ## Fluxo de pesquisa → implementação
 `T-031…T-041` (pesquisa, paralelas) → `T-042` síntese (tabela de regras candidatas) → `T-043` ADR-012 + contratos `T-050…` → execução por operários → eu reviso `verify` + ata.
 

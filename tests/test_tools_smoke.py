@@ -5,6 +5,7 @@ Rodam desde o primeiro dia (Fase 0) e protegem a infraestrutura dos agentes.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from fnmatch import fnmatch
@@ -58,6 +59,17 @@ def test_contract_is_valid(task_id):
     for f in t["files_allowed"]:
         assert not any(fnmatch(f, pat) for pat in t["forbidden"]), f"{task_id}: {f} é permitido e proibido"
     assert len(t["files_allowed"]) == len(set(t["files_allowed"]))
+
+
+@pytest.mark.parametrize("task_id", TASK_IDS)
+def test_contract_context_is_in_repo(task_id):
+    """Tudo que o contrato manda abrir existe no repositório; menção a captura/imagem exige `artefatos` (nada só no chat)."""
+    t = load_task(task_id)
+    for f in t.get("artefatos", []):
+        assert (ROOT / f).exists(), f"{task_id}: artefato inexistente: {f}"
+    texto = " ".join(map(str, t.get("spec", []) + t.get("acceptance_notes", []) + [t.get("goal", "")])).lower()
+    if re.search(r"capturas? do altium|refer[êe]ncia do altium|imagem de refer|screenshot do usu", texto):
+        assert t.get("artefatos"), f"{task_id}: cita captura/imagem mas não lista `artefatos`"
 
 
 def _ancestors(task_id: str, seen: set[str] | None = None) -> set[str]:

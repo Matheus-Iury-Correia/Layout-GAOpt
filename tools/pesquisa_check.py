@@ -13,6 +13,9 @@ MAX_LINHAS = 160
 MAX_DIGEST = 25
 MIN_FONTES = 3
 SECOES = ("## Digest", "## Parâmetros", "## Fontes", "## Lacunas")
+LEGADO = ("P-00", "P-01", "P-13")   # briefs anteriores à regra "decisões fechadas + casos de referência"
+SECOES_IMPL = ("## Decisões fechadas", "## Casos de referência")
+MAX_DECISOES, MAX_CASOS = 12, 8
 COLUNAS = 6   # nome | valor placeholder | unidade | fonte | confiança | campo sugerido
 
 
@@ -36,8 +39,20 @@ def checar(path: Path) -> list[str]:
     for s in SECOES:
         if s not in texto:
             erros.append(f"falta a seção '{s}'")
+    if not path.name.startswith(LEGADO):
+        for t in SECOES_IMPL:
+            if t not in texto:
+                erros.append(f"falta a seção '{t}' (o implementador não pode ter de escolher o que a pesquisa devia fechar)")
     if erros:
         return erros
+    if not path.name.startswith(LEGADO):
+        if len(secao(texto, "## Decisões fechadas")) > MAX_DECISOES:
+            erros.append(f"Decisões fechadas com mais de {MAX_DECISOES} linhas")
+        casos = [ln for ln in secao(texto, "## Casos de referência") if re.search(r"→|->", ln)]
+        if not casos:
+            erros.append("Casos de referência sem nenhuma linha 'entrada → saída esperada'")
+        if len(casos) > MAX_CASOS:
+            erros.append(f"Casos de referência com mais de {MAX_CASOS} linhas")
     if len(secao(texto, "## Digest")) > MAX_DIGEST:
         erros.append(f"Digest com mais de {MAX_DIGEST} linhas")
     if len(re.findall(r"https?://\S+", "\n".join(secao(texto, "## Fontes")))) < MIN_FONTES:

@@ -4,6 +4,13 @@ tier: standard
 depends_on: [T-063]
 goal: "O painel de netlist mostra o esquemático conectado (símbolos, fios, rótulos, portas de alimentação) com cores e proporções do Altium e ajuda a conferir o botão mágico de simetria."
 memory_refs: [ADR-011, P-13, docs/INTERFACE]
+contexto_usuario:
+  - "Usuário (24/dez): o esquemático do app 'está no formato que não conversa com os padrões do Altium'; quer o padrão Altium para configurar o circuito testado e conferir se o botão mágico de simetria funciona."
+  - "Usuário (24/dez): enviou uma captura do Altium (amp-op inversor com C1, R1, R2, V_IN, V_CC e portas de alimentação): é a referência visual; está em docs/referencias/altium_ampop_inversor.png."
+artefatos:
+  - docs/referencias/altium_ampop_inversor.png
+  - docs/pesquisa/P-13-convencoes-esquematico.md
+  - docs/BIBLIOTECA.md
 files_allowed:
   - web/js/panels/netlist.js
   - web/js/schematic.js

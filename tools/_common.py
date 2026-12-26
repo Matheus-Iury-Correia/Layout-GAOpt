@@ -14,7 +14,7 @@ REQUIRED_KEYS = (
 VALID_TIERS = ("critical", "standard", "simple")
 LIST_KEYS = (
     "depends_on", "memory_refs", "files_allowed", "forbidden", "signatures",
-    "spec", "acceptance_commands", "acceptance_notes",
+    "spec", "acceptance_commands", "acceptance_notes", "contexto_usuario", "artefatos",
 )
 BUDGET_DEFAULTS = {"max_attempts": 2, "max_minutes": 45, "max_tokens": 20000}
 

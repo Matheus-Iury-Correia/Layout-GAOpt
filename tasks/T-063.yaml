@@ -4,6 +4,13 @@ tier: standard
 depends_on: [T-062]
 goal: "Módulo determinístico que gera a geometria de um esquemático conectado (símbolos posicionados, fios ortogonais, junções, rótulos de rede, portas de alimentação) a partir da netlist."
 memory_refs: [ADR-011, P-13, GLOSSARIO]
+contexto_usuario:
+  - "Usuário (24/dez): o esquemático do app 'está no formato que não conversa com os padrões do Altium'; quer o padrão Altium para configurar o circuito testado e conferir se o botão mágico de simetria funciona."
+  - "Usuário (24/dez): enviou uma captura do Altium (amp-op inversor com C1, R1, R2, V_IN, V_CC e portas de alimentação): é a referência visual; está em docs/referencias/altium_ampop_inversor.png."
+artefatos:
+  - docs/referencias/altium_ampop_inversor.png
+  - docs/pesquisa/P-13-convencoes-esquematico.md
+  - docs/BIBLIOTECA.md
 files_allowed:
   - app/schematic.py
   - app/server.py
