@@ -10,7 +10,8 @@ Formato da edição (JSON):
    "place": [{"ref": "C9", "x": 12.5, "y": 8.0, "rot": 90}],       # posição inicial (mm) escolhida arrastando no layout
    "symbols": {"Q1": "nmos"}}                                      # só apresentação do esquemático (não entra no hash)
 Ordem de aplicação: remove → add → connect → unlock → place → lock (posicionar e travar na mesma edição).
-`notes` {ref: motivo} é só apresentação (≤300 caracteres; fora do hash). Nunca altera o objeto recebido."""
+`notes` {ref: motivo} é só apresentação (≤300 caracteres; fora do hash). `values` {ref: valor} e `mpn` {ref: código do fabricante}
+também são só apresentação (≤60 caracteres; fora do hash e de `is_empty`). Nunca altera o objeto recebido."""
 from __future__ import annotations
 
 import dataclasses
@@ -160,16 +161,22 @@ def apply_netlist(board: Board, initial: dict, edit: dict | None):
     return out, {r: p for r, p in initial.items() if r in comps}, rep
 
 
-def netlist_json(board: Board, symbols: dict | None = None, notes: dict | None = None) -> dict:
-    """Estado da netlist para a tabela e o esquemático (`symbols` = trocas de símbolo escolhidas pelo usuário)."""
+def netlist_json(board: Board, symbols: dict | None = None, notes: dict | None = None,
+                 values: dict | None = None, mpn: dict | None = None) -> dict:
+    """Estado da netlist para a tabela e o esquemático (`symbols` = trocas de símbolo escolhidas pelo usuário;
+    `values`/`mpn` = valor e código do fabricante, só apresentação)."""
     nm = {(r, p): n.name for n in board.nets for r, p in n.pins}
-    symbols = symbols or {}
+    symbols, values, mpn = symbols or {}, values or {}, mpn or {}
+    comps = []
+    for c in board.components:
+        pads = [p.name for p in c.fp.pads]
+        kind = symbols.get(c.ref) if symbols.get(c.ref) in SYM.SYMBOLS else SYM.default_symbol(c.ref, c.fp.name, pads)
+        comps.append({"ref": c.ref, "fp": c.fp.name, "fixed": c.fixed is not None, "note": str((notes or {}).get(c.ref, ""))[:300],
+                      "symbol": kind, "geom": SYM.geometry(kind, pads),
+                      "value": str(values.get(c.ref, ""))[:60], "mpn": str(mpn.get(c.ref, ""))[:60],
+                      "pins": [{"pad": p.name, "net": nm.get((c.ref, p.name), ""), "thru": p.thru} for p in c.fp.pads]})
     return {
-        "components": [{"ref": c.ref, "fp": c.fp.name, "fixed": c.fixed is not None, "note": str((notes or {}).get(c.ref, ""))[:300],
-                        "symbol": symbols.get(c.ref) if symbols.get(c.ref) in SYM.SYMBOLS else
-                        SYM.default_symbol(c.ref, c.fp.name, [p.name for p in c.fp.pads]),
-                        "pins": [{"pad": p.name, "net": nm.get((c.ref, p.name), ""), "thru": p.thru} for p in c.fp.pads]}
-                       for c in board.components],
+        "components": comps,
         "symbol_kinds": {k: v["label"] for k, v in SYM.SYMBOLS.items()}, "symbol_styles": SYM.STYLES,
         "nets": [{"name": n.name, "cls": n.cls, "plane": bool(n.plane), "pins": [list(x) for x in n.pins]} for n in board.nets],
         "footprints": _fp_list(board),

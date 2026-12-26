@@ -1,0 +1,75 @@
+{
+ "kind": "zener",
+ "label": "Zener (pino 1 = catodo)",
+ "roles": [
+  "A",
+  "K"
+ ],
+ "canon": [
+  "K",
+  "A"
+ ],
+ "w": 50,
+ "h": 20,
+ "pins": [
+  {
+   "role": "A",
+   "x": 0,
+   "y": 10,
+   "side": "left"
+  },
+  {
+   "role": "K",
+   "x": 50,
+   "y": 10,
+   "side": "right"
+  }
+ ],
+ "ref_anchor": [
+  25.0,
+  -6
+ ],
+ "val_anchor": [
+  25.0,
+  28
+ ],
+ "prims": {
+  "ansi": [
+   {
+    "t": "line",
+    "p": [
+     0,
+     10,
+     20,
+     10
+    ]
+   },
+   {
+    "t": "poly",
+    "p": [
+     20,
+     3,
+     20,
+     17,
+     35,
+     10
+    ],
+    "closed": true,
+    "fill": false
+   },
+   {
+    "t": "path",
+    "d": "M32 3 H35 V17 H38"
+   },
+   {
+    "t": "line",
+    "p": [
+     35,
+     10,
+     50,
+     10
+    ]
+   }
+  ]
+ }
+}

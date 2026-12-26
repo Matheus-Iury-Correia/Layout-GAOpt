@@ -1,0 +1,37 @@
+{
+ "kind": "connector",
+ "label": "Conector (todos os pinos à direita)",
+ "roles": [],
+ "canon": [],
+ "w": 40,
+ "h": 40,
+ "pins": [],
+ "ref_anchor": [
+  20.0,
+  -6
+ ],
+ "val_anchor": [
+  20.0,
+  48
+ ],
+ "prims": {
+  "ansi": [
+   {
+    "t": "rect",
+    "p": [
+     0,
+     0,
+     30,
+     40
+    ],
+    "fill": false
+   }
+  ]
+ },
+ "generic": {
+  "pin_len": 10,
+  "pitch": 10,
+  "min_w": 30,
+  "layout": "right"
+ }
+}

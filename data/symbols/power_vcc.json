@@ -1,0 +1,50 @@
+{
+ "kind": "power_vcc",
+ "label": "Porta de alimentação (barra)",
+ "roles": [
+  "1"
+ ],
+ "canon": [
+  "1"
+ ],
+ "w": 20,
+ "h": 15,
+ "pins": [
+  {
+   "role": "1",
+   "x": 10,
+   "y": 15,
+   "side": "bottom"
+  }
+ ],
+ "ref_anchor": [
+  10,
+  -4
+ ],
+ "val_anchor": [
+  10,
+  -4
+ ],
+ "prims": {
+  "ansi": [
+   {
+    "t": "line",
+    "p": [
+     10,
+     15,
+     10,
+     4
+    ]
+   },
+   {
+    "t": "line",
+    "p": [
+     3,
+     4,
+     17,
+     4
+    ]
+   }
+  ]
+ }
+}
