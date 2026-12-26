@@ -112,6 +112,15 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"suggestions": magic.suggest(board, edited)})
                 except ValueError as e:
                     return self._err(400, f"edição inválida: {e}")
+            if u.path == "/api/netlist/schematic":
+                d = json.loads(body or b"{}")
+                board, ini = B.load(d.get("board", "halfbridge"))
+                try:
+                    from app import schematic
+                    nl = (d.get("scenario") or {}).get("netlist")
+                    return self._json(schematic.generate(board, nl, (nl or {}).get("symbols"), d.get("options")))
+                except ValueError as e:
+                    return self._err(400, f"edição inválida: {e}")
             m = re.fullmatch(r"/api/runs/(\w+)/stop", u.path)
             if m:
                 return self._json({"ok": self.mgr.stop(m[1])})
