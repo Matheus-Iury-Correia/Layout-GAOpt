@@ -58,3 +58,9 @@ Depois ler só `memory/INDEX.md` e as atas novas. Skill pessoal equivalente: `at
 3. Inferência misturada com fato: eu tinha escrito "30 = 300 mil" onde a fonte não informa a unidade. O Revisor deve procurar afirmações com "=" no Digest que não estejam na fonte.
 4. `verify` imprime `[skip] lint` e `>>> AVISO` do ai-memory sem reprovar: visível, mas é preciso ler a saída; a ata registra o aviso.
 5. Gravação no ai-memory ficou PENDENTE (sem binário e sem token neste ambiente): entra no checklist (`memoria.py pendentes`).
+
+
+### Achados do teste T-062 (orquestrador como operário)
+- `files_allowed` omitia `app/scenario.py` e `web/js/panels/netlist.js`, que o próprio texto da tarefa exigia mudar (repassar `values/mpn`, trocar o renderizador). Um operário sem contexto teria parado no `verify` sem saber se escalava. Regra: ao escrever o contrato, percorrer cada item do `spec` e listar todo arquivo que ele toca (inclusive o chamador de uma função cuja assinatura muda).
+- Faltava a unidade da geometria dos símbolos e a convenção de pinos de amp-op e capacitor polarizado; o operário teve de decidir sozinho (registrado na ata). Contratos de dados devem fixar unidade, origem e convenções.
+- O gate `python -m ruff check .` falha em ambiente sem o módulo ruff mesmo com código limpo; o operário precisa saber que isso não é defeito dele (rodar o binário).
