@@ -82,3 +82,9 @@ Depois ler só `memory/INDEX.md` e as atas novas. Skill pessoal equivalente: `at
 - Contrato exigia "captura do inversor" para o revisor, mas não permitia o PNG em `files_allowed` (lacuna repetida da T-062: artefato de saída não listado). Regra nova no checklist: toda saída citada em `acceptance_notes` (captura, relatório) entra em `files_allowed`.
 - Faltavam regras de classificação (o que é porta de alimentação, o que fazer com pino sem rede) e o tratamento de `lock` sem posição inicial; um operário sem contexto teria inventado. Teriam ido para uma pesquisa curta (P-14, "regras de decisão do esquemático") com decisões fechadas e casos de referência.
 - A invariante testável (reconstruir a conectividade do desenho) foi o que deu autonomia: contratos de geração devem sempre trazer um verificador independente do gerador.
+
+### Achados do teste T-064 (orquestrador como operário)
+- O contrato citava `web/css/*.css`, pasta inexistente: verifique caminhos com `ls` antes de listá-los em `files_allowed`. Também faltavam os arquivos de servidor necessários para entregar o que a UI consome (geometria com desenho, gêmeos) e as capturas de aceitação.
+- "Mostrar sugestões no desenho" não dizia como; sem pesquisa/decisão fechada o operário escolhe (aqui: regerar a geometria com as sugestões aplicadas). Contratos de UI devem trazer o comportamento esperado em frases testáveis.
+- Testes de UI ganham muito com dois ajustes: ignorar o tour inicial via `localStorage` e esperar o redesenho com debounce antes de interagir (veja `tests/test_ui_schematic.py`).
+- Bug anterior descoberto de passagem (painel de netlist não recarregava ao trocar de placa): testes de interface de ponta a ponta acham falhas que testes de API não acham.
