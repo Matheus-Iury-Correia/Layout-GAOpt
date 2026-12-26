@@ -16,6 +16,7 @@ files_allowed:
   - app/server.py
   - tests/test_schematic.py
   - docs/ESQUEMATICO.md
+  - docs/referencias/T-063_*.png
   - tasks/T-063.yaml
   - memory/atas/T-063.md
   - memory/memoria/T-063.json
