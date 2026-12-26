@@ -3,7 +3,7 @@
 import { h, svg, toast } from '../util.js';
 import { state, setSel, pickComp } from '../store.js';
 import { api } from '../api.js';
-import { KINDS, hasSymbol, assignRoles, draw as drawSym } from '../symbols.js';
+import { hasGeom, size as symSize, pinPos, draw as drawSym } from '../symbols.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const post = (p, d) => fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error); return j; });
@@ -78,12 +78,14 @@ export default {
       const frag = h('div', { class: 'form' });
       const dl = h('datalist', { id: 'nl-nets' }, netNames().map((n) => h('option', { value: n })));
       frag.append(dl, h('p', { class: 'muted', style: { fontSize: '12px' } }, 'Edite as ligações dos pinos, trave/destrave peças, remova ou adicione componentes. A netlist só muda aqui, no cenário: cada edição vira uma nova otimização (nunca muda durante a execução).'));
-      const t = h('table', {}, h('thead', {}, h('tr', {}, ['Ref', 'Footprint', 'Trav.', 'Pinos (pad → rede)', ''].map((x) => h('th', { text: x })))));
+      const t = h('table', {}, h('thead', {}, h('tr', {}, ['Ref', 'Footprint', 'Valor', 'MPN', 'Trav.', 'Pinos (pad → rede)', ''].map((x) => h('th', { text: x })))));
       const tb = h('tbody');
       (P?.netlist.components || []).forEach((c) => {
         const added = !!isAdded(c.ref);
         tb.append(h('tr', { class: state.sel.refs.has(c.ref) ? 'sel' : '', onclick: (ev) => pickComp(c.ref, ev.shiftKey, 'nl') },
           h('td', {}, c.ref, added ? h('span', { class: 'badge', text: 'novo' }) : null), h('td', {}, c.fp, h('select', { title: 'Símbolo no esquemático', 'aria-label': `Símbolo de ${c.ref}`, style: { marginLeft: '4px', maxWidth: '90px' }, onclick: (ev) => ev.stopPropagation(), onchange: (ev) => upd((e) => { (e.symbols ||= {})[c.ref] = ev.target.value; }) }, Object.entries(P.netlist.symbol_kinds).map(([k, v]) => h('option', { value: k, selected: c.symbol === k, text: v })))),
+          h('td', {}, h('input', { type: 'text', maxlength: 60, size: 7, value: c.value || '', placeholder: '10k', 'aria-label': `Valor de ${c.ref}`, onclick: (ev) => ev.stopPropagation(), onchange: (ev) => upd((e) => { (e.values ||= {})[c.ref] = ev.target.value; }) })),
+          h('td', {}, h('input', { type: 'text', maxlength: 60, size: 9, value: c.mpn || '', placeholder: 'MPN', 'aria-label': `MPN de ${c.ref}`, onclick: (ev) => ev.stopPropagation(), onchange: (ev) => upd((e) => { (e.mpn ||= {})[c.ref] = ev.target.value; }) })),
           h('td', {}, h('input', { type: 'checkbox', checked: c.fixed, 'aria-label': `Travar ${c.ref}`, onchange: () => toggleLock(c) }),
             c.fixed ? h('input', { type: 'text', maxlength: 300, placeholder: 'motivo (opcional)', value: c.note || '', 'aria-label': `Motivo da trava de ${c.ref}`, style: { display: 'block', width: '120px', marginTop: '2px' },
               onchange: (ev) => upd((e) => { (e.notes ||= {})[c.ref] = ev.target.value; }) }) : null),
@@ -134,17 +136,17 @@ export default {
         let mh = 0;
         row.forEach((ref, ci) => {
           const c = comps.find((k) => k.ref === ref), x = 90 + ci * (BW + GX), st = cfg.style || 'caixa';
-          const roles = st !== 'caixa' && hasSymbol(c.symbol) ? assignRoles(c.symbol, c.pins.map((p) => p.pad)) : null;
+          const roles = st !== 'caixa' && hasGeom(c) ? true : null;
           if (roles) {      // desenho do símbolo (banco de símbolos): terminais nas bordas; rede e pad ao lado de cada terminal
-            const K = KINDS[c.symbol], ht = K.h + 24; mh = Math.max(mh, ht); pos[ref] = { x, y, ht };
+            const K = c.geom, SZ = symSize(K), ht = SZ.h + 24; mh = Math.max(mh, ht); pos[ref] = { x, y, ht };
             const gb = svg('g', { style: 'cursor:pointer' }), sel = state.sel.refs.has(ref);
             gb.append(svg('rect', { x: x - 2, y, width: BW + 4, height: ht, rx: 4, fill: sel ? 'color-mix(in srgb, var(--accent) 12%, transparent)' : 'transparent', stroke: sel ? 'var(--accent)' : 'none', 'stroke-width': 2 }),
-              svg('text', { x: x + BW / 2, y: y + 15, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--text)' }, `${ref}  ${c.fp}${c.fixed ? ' 🔒' : ''}`, c.fixed && c.note ? svg('title', {}, c.note) : null));
-            const sym = drawSym(c.symbol, st); sym.setAttribute('transform', `translate(${x},${y + 22})`); gb.append(sym);
+              svg('text', { x: x + BW / 2, y: y + 15, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'var(--text)' }, `${ref}${c.value ? '  ' + c.value : ''}  ${c.fp}${c.fixed ? ' 🔒' : ''}`, c.fixed && c.note ? svg('title', {}, c.note) : null, c.mpn ? svg('title', {}, c.mpn) : null));
+            const sym = drawSym(K, st); sym.setAttribute('transform', `translate(${x},${y + 22})`); gb.append(sym);
             gb.addEventListener('click', (ev) => pickComp(ref, ev.shiftKey, 'nl'));
-            Object.entries(K.pins).forEach(([role, [tx, ty]]) => {
-              const padn = roles[role], p = c.pins.find((q) => q.pad === padn); if (!p) return;
-              const left = tx === 0, px = x + tx, py = y + 22 + ty, on = hot && p.net === hot;
+            pinPos(K).forEach(({ role, pad: padn, x: tx, y: ty, side }) => {
+              const p = c.pins.find((q) => q.pad === padn); if (!p) return;
+              const left = side === 'left', px = x + tx, py = y + 22 + ty, on = hot && p.net === hot;
               pinXY[`${ref}.${p.pad}`] = [left ? px - 14 : px + 14, py];
               gb.append(svg('line', { x1: px, y1: py, x2: left ? px - 14 : px + 14, y2: py, stroke: netColor(p.net), 'stroke-width': on ? 3 : 1.5 }),
                 svg('circle', { cx: left ? px - 14 : px + 14, cy: py, r: on ? 4 : 3, fill: netColor(p.net) }),

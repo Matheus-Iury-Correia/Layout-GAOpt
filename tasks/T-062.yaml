@@ -8,6 +8,8 @@ files_allowed:
   - data/symbols/*.json
   - app/symbols.py
   - app/netlist.py
+  - app/scenario.py
+  - web/js/panels/netlist.js
   - web/js/symbols.js
   - tests/test_symbols_db.py
   - docs/BIBLIOTECA.md
