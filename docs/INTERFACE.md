@@ -33,3 +33,11 @@ Sem edição manual do layout; DRC mostrado é o próprio do projeto; importaç�
 - **Seleção cruzada**: o que você seleciona na tabela, no esquemático ou no layout fica selecionado nos três; o Layout escurece o resto, destaca as redes da peça e dá zoom quando a seleção não está visível ("seguir seleção"). Clique no layout: pad = peça + rede; área vazia limpa. A lista "Componente" do Layout seleciona por nome.
 - **Layout → Solução → "Rascunho (netlist editada)"**: mostra a placa com as suas edições antes de otimizar.
 - **✨ Completar simetria**: após cada edição o botão mostra quantas simetrias parecem faltar (ex.: resistor gate‑fonte só no gate de cima; diodo de turn‑off só num lado). Abra, marque e aplique; nada muda sem clique. API: `POST /api/netlist/suggest`. Limites: só propõe quando acha componentes gêmeos com vizinhança de sinal equivalente; redes de sinal sem correspondente não geram sugestão.
+
+## Esquemático conectado (estilo Altium)
+O painel de netlist, aba Esquemático, usa por padrão o estilo ANSI (Altium); IEC e Caixas continuam como opções. A geometria vem de `POST /api/netlist/schematic` (ver `docs/ESQUEMATICO.md`) e é desenhada por `web/js/schematic.js` em SVG, com a paleta clássica (fio e texto #000080, corpo #FFFFB0, portas #800000) e versão escura (variáveis `--sch-*` em `web/styles.css`).
+- Roda do mouse dá zoom; arrastar o fundo move; **Ajustar vista** volta ao enquadramento; **Exportar SVG** salva um SVG autônomo (paleta clara, sem camada de interação).
+- Clique numa rede (fio, rótulo ou porta) destaca a rede e a seleciona também no Layout e na tabela; clique no símbolo seleciona o componente (Shift soma). Passar o mouse mostra footprint, valor, MPN e a rede de cada pino.
+- Duplo clique no valor edita `netlist.values`; arrastar de um pino a outro grava `netlist.connect` (o segundo pino passa para a rede do primeiro ou para uma rede nova `N_<ref>_<pad>`). Edições de valor, MPN, símbolo e motivo agora contam como edições pendentes.
+- **Gêmeos A/B** marca os componentes gêmeos (mesma cor e letra). **Completar simetria** mostra as peças sugeridas no próprio desenho, tracejadas em rosa; desmarcar a sugestão a remove do desenho.
+- A troca de placa no painel de setup agora recarrega o painel de netlist.

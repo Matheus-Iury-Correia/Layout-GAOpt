@@ -101,3 +101,9 @@ tr.sel{background:color-mix(in srgb,var(--accent) 14%,transparent)} tbody tr{cur
 .seg{display:inline-flex;gap:4px}
 .opts-more{position:relative}.opts-more summary{cursor:pointer;font-size:13px;list-style:none;padding:3px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface2)}
 .opts-pop{position:absolute;z-index:20;top:100%;left:0;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px;display:grid;gap:4px;box-shadow:0 6px 18px rgba(0,0,0,.2);min-width:130px}
+
+/* Esquemático conectado (Altium): paleta clássica (P-13) e versão escura legível */
+.sch{--sch-wire:#000080;--sch-body:#FFFFB0;--sch-line:#800000;--sch-text:#000080;--sch-port:#800000;--sch-bg:#fff;--sch-hot:#0b7285;--sch-ghost:#c2255c;display:block;border:1px solid var(--border);border-radius:6px}
+:root[data-theme=dark] .sch{--sch-wire:#8fa8ff;--sch-body:#4a4620;--sch-line:#e8a0a0;--sch-text:#a9bcff;--sch-port:#ff9a9a;--sch-bg:#12161d;--sch-hot:#3bc9db;--sch-ghost:#ff8fb1}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .sch{--sch-wire:#8fa8ff;--sch-body:#4a4620;--sch-line:#e8a0a0;--sch-text:#a9bcff;--sch-port:#ff9a9a;--sch-bg:#12161d;--sch-hot:#3bc9db;--sch-ghost:#ff8fb1}}
+.sch-holder{min-height:300px}

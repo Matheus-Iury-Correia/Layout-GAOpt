@@ -106,11 +106,13 @@ def test_gemeos_alinhados_e_com_mesma_orientacao():
         # fases do inversor: blocos idênticos deslocados só em y (conferência visual da simetria)
     board, _ = B.load("inverter")
     by = {s["ref"]: s for s in S.generate(board)["symbols"]}
-    for r in ("QHA", "QLA", "RGHA", "UA"):
-        base = by[r]
-        for ph in "BC":
-            o = by[r[:-1] + ph]
-            assert o["x"] == base["x"] and o["kind"] == base["kind"]
+    FASE_A = ["QHA", "QLA", "RGHA", "RGLA", "UA", "DBA", "CBA", "RPA"]     # peças do bloco de sinal da fase
+    offs = set()
+    for ph in "BC":                                   # fases: blocos idênticos, só deslocados rigidamente
+        d = {(by[r[:-1] + ph]["x"] - by[r]["x"], by[r[:-1] + ph]["y"] - by[r]["y"]) for r in FASE_A}
+        assert len(d) == 1, (ph, d)
+        offs.add(next(iter(d)))
+    assert all(by[r[:-1] + "B"]["kind"] == by[r]["kind"] for r in FASE_A)
 
 
 def test_portas_de_alimentacao_em_vez_de_fios_longos():
@@ -162,3 +164,15 @@ def test_endpoint_http():
         assert e.value.code == 400
     finally:
         s.shutdown()
+
+
+def test_simbolos_trazem_desenho_ancoras_e_gemeos():
+    """O renderizador do navegador só precisa desta geometria (inclusive de peças sugeridas que ainda não existem na prévia)."""
+    board, _ = B.load("halfbridge")
+    g = S.generate(board)
+    assert g["stub"] == S.STUB
+    for s in g["symbols"]:
+        assert s["prims"]["ansi"] and len(s["ref_anchor"]) == 2 and len(s["val_anchor"]) == 2 and s["fp"]
+    assert all(r in {s["ref"] for s in g["symbols"]} for r in g["twins"])
+    gi = S.generate(B.load("inverter")[0])
+    assert "QHB" in gi["twins"]["QHA"] and "QHC" in gi["twins"]["QHA"]     # fases do inversor são gêmeas

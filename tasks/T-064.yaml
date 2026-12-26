@@ -15,7 +15,10 @@ files_allowed:
   - web/js/panels/netlist.js
   - web/js/schematic.js
   - web/js/symbols.js
-  - web/css/*.css
+  - web/styles.css
+  - app/schematic.py
+  - tests/test_schematic.py
+  - docs/referencias/T-064_*.png
   - web/index.html
   - tests/test_ui_schematic.py
   - docs/INTERFACE.md
