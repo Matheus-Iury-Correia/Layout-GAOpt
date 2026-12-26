@@ -2,7 +2,7 @@
 
 ## Digest
 - Grade de trabalho: 100 mil (2,54 mm); pinos e objetos em 100 mil ou 50 mil; textos em 10 mil. Altium usa 1 unidade de coordenada = 10 mil (guia Octopart e Altium; A/B).
-- Comprimento de pino: 100 mil em passivos de 2 terminais; 200 mil em CIs multipino; 300 mil se o número do pino tem 3+ caracteres (Octopart; B). O padrão do Altium é "30" (3 grades de 10 mil = 300 mil) com 20 ou 30 típicos (Altium; A).
+- Comprimento de pino: 100 mil em passivos de 2 terminais; 200 mil em CIs multipino; 300 mil se o número do pino tem 3+ caracteres (Octopart; B). O padrão do Altium é "30" com 20 ou 30 típicos; a página não informa a unidade (se for a unidade de 10 mil, 300 mil; não confirmado; C).
 - Passo mínimo entre pinos: 100 mil. Nomes de pinos opostos a ≥200 mil; 1 a 2 posições entre grupos funcionais; ≥2 posições entre alimentação e sinais em CI com mais de 10 pinos.
 - Corpos (comprimento × altura, mil): resistor 500×200; capacitor 300×200; indutor 600×100 (ar) / 600×200 (núcleo); diodo 300×200; LED 500×400; NPN/PNP 400×600; fusível 400×200.
 - Posição dos textos: designador acima e à esquerda do desenho; nome/valor abaixo e à esquerda. Em passivos de 2 terminais esconder nome e número do pino. Fonte Times New Roman 10.
