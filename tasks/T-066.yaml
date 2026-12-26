@@ -1,0 +1,65 @@
+id: T-066
+title: "Corte (cutout) como parte do footprint: bloqueio para peças e cobre, exportação Edge.Cuts e isenção de pads do mesmo isolador"
+tier: critical
+depends_on: [T-064]
+goal: "Um footprint pode ter cortes retangulares (slots) que acompanham a peça (posição e rotação). Nenhuma outra peça, trilha, via ou pad pode ocupar o corte, o cobre fica a edge_clearance de distância dele, o DRC confere, o desenho mostra o corte e o corte sai como Edge.Cuts. Pads do mesmo componente ficam isentos da folga de par de classes (regra SELV entre domínios)."
+memory_refs: [R-01, R-02, R-06, ADR-004, docs/BIBLIOTECA]
+contexto_usuario:
+  - "Usuário (26/dez): 'É comum desenhar rasgos nas placas também, pois aumentam a distância elétrica. Acho que seria benéfico ter uma ferramenta de desenhar esses cortes na PCB cutout embaixo dos optoacopladores. Podem ser bem simples agora, apenas uma trilha perpendicular ao sentido dos pads dos optos, com largura fixa e tamanho um pouco maior que o do package. Essa região de cutout precisa ser bloqueada para não ter nenhum componente nem trilhas, vias, etc.'"
+  - "Usuário (26/dez), respostas: o corte ACOMPANHA o opto (atributo do footprint, move e gira junto); retângulo entre as duas fileiras de pads, paralelo às fileiras, largura 1,0 mm e +1 mm em cada ponta; cobre a 0,5 mm do corte (a mesma edge_clearance das regras); pads do mesmo opto isentos da regra de 7 mm entre domínios; o corte sai no .kicad_pcb exportado como Edge.Cuts."
+  - "Usuário (26/dez): 'Não faça assumptions por enquanto'. O que este contrato não fecha é pergunta ao orquestrador (ata, seção Pergunta), nunca palpite."
+artefatos:
+  - engine/model.py
+  - engine/drc.py
+  - engine/router.py
+  - engine/ga.py
+  - engine/fenolite_io.py
+  - app/serializers.py
+  - web/js/panels/layout.js
+files_allowed:
+  - engine/model.py
+  - engine/ga.py
+  - engine/router.py
+  - engine/drc.py
+  - engine/fenolite_io.py
+  - app/serializers.py
+  - web/js/panels/layout.js
+  - tests/test_cutout.py
+  - docs/CUTOUT.md
+  - tasks/T-066.yaml
+  - memory/atas/T-066.md
+  - memory/memoria/T-066.json
+forbidden:
+  - engine/rules.py
+  - engine/__init__.py
+  - engine/library.py
+  - engine/synth.py
+  - app/boards.py
+  - .env
+  - pyproject.toml
+signatures:
+  - "engine/model.py: Footprint ganha o campo slots: tuple[Rect, ...] = () (retângulos em nm relativos à origem da peça com rotação 0)"
+  - "engine/model.py: def slot_rects(c: Component, p: Placement) -> list[Rect]  # cortes da peça já girados e deslocados, mesma transformação de pad_rect"
+spec:
+  - "Modelo (engine/model.py): Footprint.slots com padrão (), logo todo código e JSON existentes continuam válidos e netlist_hash não muda. slot_rects gira os retângulos com a rotação da peça (0/90/180/270) como pad_rect gira os pads, e normaliza (x0<x1, y0<y1). validate_board passa a recusar (erro de texto) corte que intersecte um pad da própria peça. Corte de peça com layer BOTTOM não é suportado: ignore (só TOP)."
+  - "GA (engine/ga.py): o corte de cada peça (móvel ou fixa) é obstáculo: o courtyard de qualquer OUTRA peça não pode intersectar o corte, e o corte de uma peça deve ficar dentro de board.region. Entra onde já entram colisões de courtyard (candidatos válidos e contagem de conflitos/inviabilidade), sem criar novo objetivo. Precompute os cortes relativos por peça e rotação, como self.cyo. Sem nenhum corte, o código deve seguir exatamente o mesmo caminho numérico de hoje."
+  - "Regra de ouro: placas SEM corte dão resultados idênticos aos de hoje (mesmos números com a mesma semente). Prove com um teste de equivalência (halfbridge, GAConfig.recommended pequeno, mesma semente, duas execuções comparando archive e hash de tracks) e rodando a suíte inteira. Por isso RESULT_COMPAT NÃO muda (engine/__init__.py é proibido aqui). Se alguma placa sem corte mudar de resultado, pare e escale."
+  - "Roteador (engine/router.py): o corte vira bloqueio de cobre em todas as camadas, expandido por R.edge_clearance mais o raio da trilha (mesma conta de _edge para trilhas) e por edge_clearance mais o raio da via para vias; entra onde os keepouts de board.blocked já entram, mas calculado a partir das posições da peça (a peça se move). Trilhas e vias NUNCA atravessam esse bloqueio; se a rede não achar caminho, o roteador relata falha como hoje."
+  - "DRC (engine/drc.py): três violações novas. slot_component: courtyard de outra peça intersecta um corte. slot_copper: trilha, via ou pad de OUTRA peça a menos de edge_clearance do corte (pads da própria peça só não podem intersectar, o que validate_board já garante). slot_region: corte fora de board.region. Detalhe no padrão atual de Violation('kind', 'texto com refs e mm')."
+  - "Isenção (engine/drc.py, check): ao medir a folga entre dois pads do MESMO componente em redes diferentes, use a folga base entre as classes (max das clearance das duas classes) e ignore pair_clearance e a folga IPC-2221; pads de componentes diferentes e todas as trilhas e vias continuam com a folga completa. O tipo da violação segue footprint_clearance quando ocorrer. Documente que a isenção só vale para pads do mesmo componente (um isolador cujo corte garante a distância), e que não existe isenção entre componentes."
+  - "Interface: app/serializers.py layout_json acrescenta em cada componente slots: lista de retângulos absolutos no mesmo formato _r dos pads, vazia se não há. web/js/panels/layout.js desenha cada corte como retângulo hachurado escuro com legenda 'corte' ao passar o mouse e inclui na área de ajuste de vista. Nada mais muda no painel."
+  - "Exportação (engine/fenolite_io.py): write_kicad_pcb ganha o parâmetro opcional slots: list[Rect] = () e escreve cada retângulo como 4 gr_line na camada Edge.Cuts (mesmo formato do contorno já escrito, y invertido como o contorno), depois do contorno. Se o servidor tem as peças com corte no layout, passe as posições (app/server.py não está neste contrato: se for preciso alterá-lo, registre a pergunta na ata e escale; entregue a função e o teste dela)."
+  - "Testes (tests/test_cutout.py), sem navegador: (a) slot_rects nas 4 rotações; (b) validate_board recusa corte sobre pad próprio; (c) equivalência sem corte; (d) GA numa placa pequena sintética de 3 peças, uma delas com corte, 5 sementes, 60 avaliações: nenhuma solução do arquivo tem courtyard alheio dentro do corte (cheque com check do DRC: zero slot_component); (e) roteador: dois pads ligados com o corte entre eles, trilhas finais ficam a >= edge_clearance do corte ou a rede é relatada como não roteada; (f) DRC: trilha forçada atravessando o corte gera slot_copper; (g) isenção: dois pads do mesmo componente a 5 mm em classes com pair_clearance de 7 mm não geram violação, e os mesmos pads em componentes diferentes geram; (h) layout_json traz slots; (i) write_kicad_pcb com slots=[...] sobre tests/data/fenolite_routed acrescenta exatamente 4 gr_line por corte em Edge.Cuts com y invertido."
+  - "docs/CUTOUT.md: o conceito, o formato de Footprint.slots, o que o GA, o roteador, o DRC, a interface e a exportação fazem com ele, a regra de isenção e suas limitações (só TOP, só retângulos, exportação só quando o servidor passa os cortes)."
+  - "Antes de começar: git fetch e git checkout -B agent/T-066 origin/develop; python tools/breaker.py start T-066; leia memory/INDEX.md, docs/BIBLIOTECA.md e AGENTS.md; use python tools/registro.py buscar corte e checar antes de medir."
+  - "Ao terminar: ata em memory/atas/T-066.md com Digest e linha - Decisão: <ID> | <decisão> | <evidência> (sem editar DECISOES.md), commit com prefixo T-066:, python tools/memoria.py gravar T-066 e episodio T-066 e commit do marcador memory/memoria/T-066.json. Registre na ata o tempo da suíte completa e o resultado do teste de equivalência."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_cutout.py -q
+acceptance_notes:
+  - "Gate: python tools/verify.py --task T-066 --base origin/develop (suíte completa obrigatória, tarefa crítica). O ruff pode não estar instalado como módulo; use o binário ruff e registre na ata."
+  - "Revisão: um segundo agente que não escreveu o código confere a equivalência sem corte e o teste (d) com outras 5 sementes."
+budget:
+  max_attempts: 2
+  max_minutes: 120
+  max_tokens: 120000
