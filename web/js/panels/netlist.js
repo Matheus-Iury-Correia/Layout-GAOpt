@@ -3,6 +3,7 @@
 import { h, svg, toast } from '../util.js';
 import { state, setSel, pickComp } from '../store.js';
 import { api } from '../api.js';
+import { renderSchematic } from '../schematic.js';
 import { hasGeom, size as symSize, pinPos, draw as drawSym } from '../symbols.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -12,17 +13,17 @@ const hue = (s) => { let x = 0; for (const c of s) x = (x * 31 + c.charCodeAt(0)
 const netColor = (n) => (n ? `hsl(${hue(n)} 65% 48%)` : 'var(--muted)');
 
 export default {
-  label: 'Netlist e esquemático', defaults: { w: 6, h: 18, tab: 'tabela' }, minW: 3,
+  label: 'Netlist e esquemático', defaults: { w: 6, h: 18, tab: 'tabela', style: 'ansi' }, minW: 3,
   create(host, ctx, cfg) {
     const root = h('div', { class: 'stack' }); host.append(root);
     const head = h('div', { class: 'panel-opts' }), body = h('div', { class: 'fill', style: { overflow: 'auto' } }), foot = h('div', { class: 'panel-opts' });
     root.append(head, body, foot);
     const suggOn = {};
-    let P = null, err = '', timer = null, sugg = [], suggOpen = false, sel = null, hot = null;   // P: última prévia válida do servidor
+    let P = null, pBoard = null, err = '', timer = null, sugg = [], suggOpen = false, sel = null, hot = null;   // P: última prévia válida do servidor
 
     const D = () => state.draft;
     const E = () => { const sc = D().scenario ||= {}; return (sc.netlist ||= EMPTY()); };
-    const nEdits = () => { const e = D()?.scenario?.netlist; return e ? e.remove.length + e.add.length + e.connect.length + e.lock.length + e.unlock.length + (e.place?.length || 0) : 0; };
+    const nEdits = () => { const e = D()?.scenario?.netlist; return e ? e.remove.length + e.add.length + e.connect.length + e.lock.length + e.unlock.length + (e.place?.length || 0) + ['values', 'mpn', 'symbols', 'notes'].reduce((n, k) => n + Object.keys(e[k] || {}).length, 0) : 0; };
 
     async function ensure() {
       const S = state.schema;
@@ -36,7 +37,7 @@ export default {
       timer = setTimeout(async () => {
         try {
           const d = D(); const sc = { rules: d.scenario.rules, net_classes: d.scenario.net_classes, netlist: d.scenario.netlist };
-          P = await post('/api/setup/preview', { board: d.board, scenario: sc }); err = ''; d.warnings = P.warnings; d.setup = { ...P, board: d.board };
+          P = await post('/api/setup/preview', { board: d.board, scenario: sc }); pBoard = d.board; err = ''; d.warnings = P.warnings; d.setup = { ...P, board: d.board };
           state.bus.emit('draft', null);
           loadSugg();
         } catch (e) { err = e.message; }
@@ -66,7 +67,7 @@ export default {
       head.replaceChildren(...[
         h('div', { class: 'seg', role: 'tablist' }, ['tabela', 'esquematico'].map((t) => h('button', { class: 'btn sm' + (cfg.tab === t ? ' primary' : ''), role: 'tab', 'aria-selected': cfg.tab === t, onclick: () => { cfg.tab = t; render(); renderHead(); } }, t === 'tabela' ? 'Tabela' : 'Esquemático'))),
         h('label', { title: 'Aparência dos componentes no esquemático' }, 'Estilo ', h('select', { 'aria-label': 'Estilo do esquemático', onchange: (e) => { cfg.style = e.target.value; render(); } },
-          Object.entries(P?.netlist.symbol_styles || { caixa: 'Caixas (genérico)' }).map(([k, v]) => h('option', { value: k, selected: (cfg.style || 'caixa') === k, text: v })))),
+          Object.entries(P?.netlist.symbol_styles || { caixa: 'Caixas (genérico)' }).map(([k, v]) => h('option', { value: k, selected: (cfg.style || 'ansi') === k, text: v })))),
         h('span', { class: 'badge', title: 'edições pendentes neste cenário' }, `${n} edição(ões)`),
         P?.netlist_report && n ? h('span', { class: 'badge', title: `hash antes ${P.netlist_report.hash_before.slice(0, 8)} → depois ${P.netlist_report.hash_after.slice(0, 8)}` }, `netlist ${P.netlist_report.hash_before.slice(0, 6)}→${P.netlist_report.hash_after.slice(0, 6)}`) : null,
         h('button', { class: 'btn sm' + (sugg.length ? ' primary' : ''), title: 'Procura simetrias que faltam (ex.: o mesmo resistor/diodo no outro gate) e propõe completar', onclick: async () => { suggOpen = !suggOpen; if (suggOpen) await loadSugg(); render(); } }, `✨ Completar simetria${sugg.length ? ` (${sugg.length})` : ''}`),
@@ -121,7 +122,39 @@ export default {
     }
 
     // ---- esquemático: caixas com pinos nos lados; clique na rede/pino destaca e liga os pinos; clique na caixa seleciona
+    // ---- esquemático conectado (estilo Altium): geometria do servidor + renderizador web/js/schematic.js
+    const geoCache = new Map(); let vbKeep = null, vbKey = '';
+    function esquematicoAltium() {
+      const d = D(), picked = suggOpen ? sugg.filter((g) => suggOn[g.id] !== false) : [];
+      const ghosts = new Set(picked.flatMap((g) => g.add.map((a) => a.ref)));
+      const ne = clone(E()); picked.forEach((g) => g.add.forEach((a) => ne.add.push(clone(a))));
+      const k = JSON.stringify([d.board, ne]);
+      if (!geoCache.has(k)) { if (geoCache.size > 8) geoCache.delete(geoCache.keys().next().value); geoCache.set(k, post('/api/netlist/schematic', { board: d.board, scenario: { rules: d.scenario.rules, net_classes: d.scenario.net_classes, netlist: ne } })); }
+      const holder = h('div', { class: 'sch-holder' }, h('div', { class: 'empty', text: 'Gerando esquemático…' }));
+      let handle = null;
+      const bar = h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '4px 0' } },
+        h('span', { class: 'muted', style: { fontSize: '12px' } }, 'Roda: zoom · arrastar o fundo: mover · clique na rede: destaca · duplo clique no valor: edita · arraste de pino a pino: liga.'),
+        h('button', { class: 'btn sm', onclick: () => handle?.fit() }, 'Ajustar vista'),
+        h('button', { class: 'btn sm' + (cfg.twins ? ' primary' : ''), 'aria-pressed': !!cfg.twins, title: 'Marca os componentes gêmeos com a mesma cor e letra (A, B…) para ver o que falta espelhar', onclick: () => { cfg.twins = !cfg.twins; render(); } }, 'Gêmeos A/B'),
+        h('button', { class: 'btn sm', onclick: () => { if (!handle) return; const a = h('a', { href: URL.createObjectURL(new Blob([handle.svgText()], { type: 'image/svg+xml' })), download: `esquematico-${d.board}.svg` }); document.body.append(a); a.click(); a.remove(); } }, 'Exportar SVG'),
+        ghosts.size ? h('span', { class: 'badge', style: { color: 'var(--sch-ghost)' }, text: `${ghosts.size} peça(s) sugerida(s) tracejada(s)` }) : null,
+        hot ? h('button', { class: 'btn sm', onclick: () => setSel({ net: null }, 'nl') }, `Limpar destaque (${hot})`) : null);
+      geoCache.get(k).then((geo) => {
+        const values = Object.fromEntries((P?.netlist.components || []).map((c) => [c.ref, { value: c.value, mpn: c.mpn }]));
+        handle = renderSchematic(geo, { style: cfg.style, hot, selRefs: state.sel.refs, ghosts, twins: !!cfg.twins, values, vb: vbKey === k ? vbKeep : null,
+          onVB: (v) => { vbKeep = v; vbKey = k; },
+          onNet: (n) => setSel({ net: state.sel.net === n ? null : n }, 'nl'),
+          onComp: (r, shift) => { if (!ghosts.has(r)) pickComp(r, shift, 'nl'); },
+          onBackground: () => setSel({ net: null, refs: [] }, 'nl'),
+          onValue: (r, v) => upd((e) => { (e.values ||= {})[r] = v; }),
+          onConnect: (a, b) => { const net = a.net || b.net || `N_${a.ref}_${a.pad}`; if (b.net !== net) setNet(b.ref, b.pad, net); if (a.net !== net) setNet(a.ref, a.pad, net); toast(`${a.ref}.${a.pad} ↔ ${b.ref}.${b.pad}: rede ${net}`); } });
+        holder.replaceChildren(handle.el);
+      }).catch((e) => holder.replaceChildren(h('div', { class: 'empty', text: 'Erro no esquemático: ' + e.message })));
+      return h('div', {}, bar, holder);
+    }
+
     function esquematico() {
+      if ((cfg.style || 'ansi') !== 'caixa' && (P?.netlist.components || []).length) return esquematicoAltium();
       const comps = P?.netlist.components || []; if (!comps.length) return h('div', { class: 'empty', text: 'Sem componentes.' });
       // ordem por conectividade (BFS pela rede mais conectada) para vizinhos ficarem próximos
       const by = {}; comps.forEach((c) => c.pins.forEach((p) => { if (p.net) (by[p.net] ||= new Set()).add(c.ref); }));
@@ -196,7 +229,7 @@ export default {
       if (!sugg.length) { box.append('✓ Nenhuma simetria faltando: o que você adicionou já tem correspondente nos componentes gêmeos (ou não há gêmeos seguros para comparar).'); return box; }
       box.append(h('b', {}, 'Simetrias que parecem faltar'), h('p', { class: 'muted', style: { fontSize: '12px', margin: '2px 0 6px' } }, 'Marque o que aplicar. Nada muda sem o seu clique; passe o mouse para ver os componentes no esquemático e no layout.'));
       sugg.forEach((g, k) => box.append(h('label', { style: { display: 'block', margin: '4px 0' }, onmouseenter: () => setSel({ refs: g.anchors }, 'nl'), title: g.why },
-        h('input', { type: 'checkbox', checked: suggOn[g.id] !== false, onchange: (e) => (suggOn[g.id] = e.target.checked) }), ' ', h('b', { text: g.title }), ' ',
+        h('input', { type: 'checkbox', checked: suggOn[g.id] !== false, onchange: (e) => { suggOn[g.id] = e.target.checked; render(); } }), ' ', h('b', { text: g.title }), ' ',
         g.add.map((a) => h('span', { class: 'badge', style: { marginRight: '4px' } }, `${a.ref} ${a.footprint}: ${Object.entries(a.pins).map(([p, n]) => p + '→' + n).join(' ')}`)), h('div', { class: 'muted', style: { fontSize: '11px' }, text: g.why }))));
       box.append(h('button', { class: 'btn sm primary', onclick: () => { const picked = sugg.filter((g) => suggOn[g.id] !== false); if (!picked.length) return; upd((e) => picked.forEach((g) => g.add.forEach((a) => e.add.push(clone(a))))); toast(`${picked.reduce((n, g) => n + g.add.length, 0)} componente(s) adicionado(s)`); suggOpen = false; } }, 'Aplicar selecionadas'), ' ',
         h('button', { class: 'btn sm', onclick: () => { suggOpen = false; render(); } }, 'Fechar'));
@@ -214,7 +247,9 @@ export default {
 
     async function init() { try { if (await ensure()) { E(); changed(); } } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, 'Erro: ' + e.message)); } }
     const off = [state.bus.on('draft', (src) => { if (src === 'layout') { P = D()?.setup || P; err = ''; renderHead(); loadSugg(); render(); } }), state.bus.on('selection', (src) => { if (src !== 'nl-silent') render(); })];
+    // a troca de placa acontece no painel de setup (sem evento): confere de tempos em tempos e recarrega este painel
+    const watch = setInterval(() => { const b = D()?.board; if (pBoard && b && b !== pBoard) { pBoard = null; geoCache.clear(); vbKeep = null; init(); } }, 600);
     renderHead(); init();
-    return { destroy() { clearTimeout(timer); off.forEach((f) => f()); root.remove(); }, resize() {} };
+    return { destroy() { clearInterval(watch); clearTimeout(timer); off.forEach((f) => f()); root.remove(); }, resize() {} };
   },
 };

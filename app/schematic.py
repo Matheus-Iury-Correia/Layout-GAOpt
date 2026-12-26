@@ -20,6 +20,7 @@ SNAP = 10
 DIRS = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
 MAX_DIRECT = 5       # redes com mais pinos que isso usam rótulo em vez de fio
 STRIP_W = 900        # largura da faixa das peças sem ligação de sinal
+WRAP_W = 2000        # largura máxima de uma linha de blocos (blocos conexos lado a lado, como a tela é larga)
 _GND = re.compile(r"^((A|P|D|S)?GND\w*|VSS\w*|0V)$", re.I)
 _SUPPLY = re.compile(r"^(V(CC|DD|BUS|BAT|IN|S|PWR|REG)\w*|\+?\d+V\d*\w*)$", re.I)
 _SEED_NET = re.compile(r"^(IN|PWM|EN|CLK|SIG|CTRL|HIN|LIN|SDA|SCL)\w*$", re.I)
@@ -202,7 +203,7 @@ def _place(board: Board, geoms: dict[str, dict]) -> dict[str, tuple[int, int]]:
                     stack.append(n)
         blocks.append(sorted(comp))
     place: dict[str, tuple[int, int]] = {}
-    y0 = 0
+    y0 = bx = rowh = 0                                 # blocos lado a lado; quebra de linha em WRAP_W
     for blk in blocks:
         cols: dict[int, list[str]] = {}
         for r in blk:
@@ -210,7 +211,10 @@ def _place(board: Board, geoms: dict[str, dict]) -> dict[str, tuple[int, int]]:
         cols = _order_columns(cols, adj, {r: [t for t in twins.get(r, []) if t in blk] for r in blk})
         heights = {k: sum(geoms[r]["h"] for r in rs) + GY * (len(rs) - 1) for k, rs in cols.items()}
         H = max(heights.values())
-        x = 0
+        width = sum(max(geoms[r]["w"] for r in rs) + GX for rs in cols.values())
+        if bx and bx + width > WRAP_W:
+            bx, y0, rowh = 0, y0 + rowh + GY * 2, 0
+        x = bx
         for k in sorted(cols):
             wmax = max(geoms[r]["w"] for r in cols[k])
             y = y0 + _snap((H - heights[k]) // 2)
@@ -218,7 +222,9 @@ def _place(board: Board, geoms: dict[str, dict]) -> dict[str, tuple[int, int]]:
                 place[r] = (_snap(x), _snap(y))
                 y += geoms[r]["h"] + GY
             x += wmax + GX
-        y0 += H + GY * 2
+        bx += width + GX
+        rowh = max(rowh, H)
+    y0 += rowh + GY * 2 if blocks else 0
     x = y = rowh = 0
     for r in loose:                                   # faixa de peças só com alimentação (desacoplamento etc.)
         w, h = geoms[r]["w"], geoms[r]["h"]
@@ -289,7 +295,8 @@ def generate(board: Board, netlist_edits: dict | None = None, symbols: dict | No
         pins = [{"role": p["role"], "pad": p["pad"], "x": ox + p["x"], "y": oy + p["y"], "side": p["side"]} for p in g["pins"]]
         for p in pins:
             pin_abs[(c.ref, p["pad"])] = p
-        syms.append({"ref": c.ref, "kind": g["kind"], "x": ox, "y": oy, "rot": 0, "mirror": False, "w": g["w"], "h": g["h"], "pins": pins})
+        syms.append({"ref": c.ref, "kind": g["kind"], "x": ox, "y": oy, "rot": 0, "mirror": False, "w": g["w"], "h": g["h"], "pins": pins,
+                     "fp": c.fp.name, "prims": g["prims"], "ref_anchor": g["ref_anchor"], "val_anchor": g["val_anchor"]})
         cv.rects.append((c.ref, (ox, oy, ox + g["w"], oy + g["h"])))
     wires: list[dict] = []
     labels: list[dict] = []
@@ -332,7 +339,7 @@ def generate(board: Board, netlist_edits: dict | None = None, symbols: dict | No
         if not routed:
             for e, d in ends:
                 labels.append({"net": n.name, "x": e[0], "y": e[1], "kind": "net", "symbol": "netlabel", "dir": _dir_name(d) if d != (0, 0) else "right"})
-    return {"unit": "10mil", "grid": 10, "symbols": syms, "wires": wires, "junctions": juncs, "labels": labels,
+    return {"unit": "10mil", "grid": 10, "stub": STUB, "twins": twin_groups(board), "symbols": syms, "wires": wires, "junctions": juncs, "labels": labels,
             "bounds": _bounds(syms, wires, labels),
             "stats": {"nets": len(nets), "direct": len({w["net"] for w in wires if len(w["pts"]) > 2 or _long(w)}),
                       "labels": len(labels)}}
