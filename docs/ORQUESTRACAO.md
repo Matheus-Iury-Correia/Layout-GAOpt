@@ -51,3 +51,10 @@ Depois ler só `memory/INDEX.md` e as atas novas. Skill pessoal equivalente: `at
 4. Fontes web trazem fórmulas como imagem: o operário precisa recalcular e marcar `derivado`; o brief P-01 faz isso e declara a lacuna (norma paga não lida). O Revisor deve amostrar os números "derivado" com calculadora externa.
 5. `tools/memoria.py gravar` sem `ai-memory` instalado só guarda na fila local (PENDENTE): aceitável, mas o operário deve citar isso na resposta final.
 6. Ainda aberto: nenhum gate checa a linha `- Decisão:` nem que cada número do Digest tem unidade/fonte (só a tabela é validada).
+
+## Achados da tarefa-teste T-061 (pesquisa de esquemático)
+1. Material que só existe na conversa (captura do Altium) não chega ao operário: foi versionada em `docs/referencias/` e citada nos contratos T-062 e T-064. Regra: tudo que o contrato cita precisa estar no repositório.
+2. A documentação do fornecedor não trazia as cores: o operário recorreu à amostra de pixels da captura (confiança B/C) e declarou a lacuna. Contratos devem prever "fonte alternativa aceita" e a confiança correspondente.
+3. Inferência misturada com fato: eu tinha escrito "30 = 300 mil" onde a fonte não informa a unidade. O Revisor deve procurar afirmações com "=" no Digest que não estejam na fonte.
+4. `verify` imprime `[skip] lint` e `>>> AVISO` do ai-memory sem reprovar: visível, mas é preciso ler a saída; a ata registra o aviso.
+5. Gravação no ai-memory ficou PENDENTE (sem binário e sem token neste ambiente): entra no checklist (`memoria.py pendentes`).

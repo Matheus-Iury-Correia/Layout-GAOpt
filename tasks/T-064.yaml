@@ -33,7 +33,7 @@ acceptance_commands:
   - python -m ruff check .
   - python -m pytest tests/test_ui_schematic.py -q
 acceptance_notes:
-  - "Revisor compara a captura com uma referência do Altium (amp-op inversor com R1, R2, C1, fonte e portas VCC/GND) quanto a símbolos, fluxo e rótulos."
+  - "Revisor compara a captura com uma referência do Altium (amp-op inversor com R1, R2, C1, fonte e portas VCC/GND) quanto a símbolos, fluxo e rótulos; a referência está versionada em docs/referencias/altium_ampop_inversor.png."
   - "Gate: python tools/verify.py --task T-064 --base origin/develop."
 budget:
   max_attempts: 2

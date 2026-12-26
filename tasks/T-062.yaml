@@ -26,7 +26,7 @@ spec:
   - "Cada footprint de engine/library.py tem símbolo padrão associado por app/symbols.py (somente leitura do engine); teste garante que a ordem de pads cobre todos os papéis de pino."
   - "Sem novas dependências; offline; PTH continua fora. O engine é proibido: o símbolo padrão por footprint vive em app/symbols.py (mapa família para símbolo), sem tocar em engine/library.py."
   - "Documente em docs/BIBLIOTECA.md como adicionar um símbolo novo (um JSON mais um teste)."
-  - "Antes de começar: git fetch e git checkout -B agent/T-062 origin/develop; python tools/breaker.py start T-062; leia memory/INDEX.md e docs/BIBLIOTECA.md; use python tools/memo.py com os P-NN citados (só os Digests)."
+  - "Antes de começar: git fetch e git checkout -B agent/T-062 origin/develop; python tools/breaker.py start T-062; leia memory/INDEX.md e docs/BIBLIOTECA.md; use python tools/memo.py P-13 (só o Digest) e a captura docs/referencias/altium_ampop_inversor.png como referência visual."
   - "Ao terminar: ata em memory/atas/T-062.md com o Digest/decisões (linha - Decisão: <ID> | <decisão> | <evidência>, sem editar DECISOES.md), commit com prefixo T-062:, python tools/memoria.py gravar T-062 e episodio T-062, e commit do marcador memory/memoria/T-062.json."
 acceptance_commands:
   - python -m ruff check .
