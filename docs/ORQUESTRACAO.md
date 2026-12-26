@@ -77,3 +77,8 @@ Depois ler só `memory/INDEX.md` e as atas novas. Skill pessoal equivalente: `at
 - `files_allowed` omitia `app/scenario.py` e `web/js/panels/netlist.js`, que o próprio texto da tarefa exigia mudar (repassar `values/mpn`, trocar o renderizador). Um operário sem contexto teria parado no `verify` sem saber se escalava. Regra: ao escrever o contrato, percorrer cada item do `spec` e listar todo arquivo que ele toca (inclusive o chamador de uma função cuja assinatura muda).
 - Faltava a unidade da geometria dos símbolos e a convenção de pinos de amp-op e capacitor polarizado; o operário teve de decidir sozinho (registrado na ata). Contratos de dados devem fixar unidade, origem e convenções.
 - O gate `python -m ruff check .` falha em ambiente sem o módulo ruff mesmo com código limpo; o operário precisa saber que isso não é defeito dele (rodar o binário).
+
+### Achados do teste T-063 (orquestrador como operário)
+- Contrato exigia "captura do inversor" para o revisor, mas não permitia o PNG em `files_allowed` (lacuna repetida da T-062: artefato de saída não listado). Regra nova no checklist: toda saída citada em `acceptance_notes` (captura, relatório) entra em `files_allowed`.
+- Faltavam regras de classificação (o que é porta de alimentação, o que fazer com pino sem rede) e o tratamento de `lock` sem posição inicial; um operário sem contexto teria inventado. Teriam ido para uma pesquisa curta (P-14, "regras de decisão do esquemático") com decisões fechadas e casos de referência.
+- A invariante testável (reconstruir a conectividade do desenho) foi o que deu autonomia: contratos de geração devem sempre trazer um verificador independente do gerador.
