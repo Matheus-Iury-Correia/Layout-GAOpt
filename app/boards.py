@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from engine.model import Board, Placement
-from engine.synth import make_chain, make_halfbridge, make_inverter
+from engine.synth import make_chain, make_halfbridge, make_inverter, make_shunt_diferencial, make_uart_isolada
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "runs"          # ignorado pelo git
@@ -15,6 +15,8 @@ _BUILTIN = {
     "inverter": ("Inversor trifásico (35 peças)", make_inverter),
     "chain6": ("Cadeia de 6 (teste)", lambda: make_chain(6)),
     "chain20": ("Cadeia de 20 (estresse)", lambda: make_chain(20)),
+    "uart_isolada": ("UART isolada SELV com 2 optos (16 peças)", make_uart_isolada),
+    "shunt_diferencial": ("Shunt 0R com amp-op diferencial (9 peças)", make_shunt_diferencial),
 }
 
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from engine.model import Footprint, Pad, mm
+from engine.model import Footprint, Pad, Rect, mm
 
 
 @dataclass(frozen=True)
@@ -93,6 +93,12 @@ def _build() -> list[LibEntry]:
     add(chip("SMC", 3.0, 2.6, 6.6), "diodo", "SMC / DO-214AB (pino 1 = catodo)", "diode", "DO-214AB")
     # transistores pequenos (pinagem MOSFET 1=G 2=S 3=D; BJT 1=B 2=E 3=C)
     add(sot("SOT23", 3), "transistor", "SOT-23-3 (MOSFET: 1=G 2=S 3=D; BJT: 1=B 2=E 3=C)", "nmos", "SOT-23", "TO-236")
+    bjt = sot("SOT23", 3)
+    add(Footprint("SOT23-BJT", tuple(Pad(n, q.off, q.size) for n, q in zip(("B", "E", "C"), bjt.pads))), "transistor",
+        "SOT-23-3 para BJT com pads nomeados B, E, C (pino 1=B 2=E 3=C)", "npn", "SOT-23-BJT")
+    sop4 = dual("SOP4", 4, 2.54, 6.8, 1.6, 1.2)   # optoacoplador SMD; corte da placa entre as fileiras (T-066)
+    add(Footprint("SOP4", sop4.pads, (Rect(mm(-0.5), mm(-2.87), mm(0.5), mm(2.87)),)), "ci",
+        "SOP-4 optoacoplador (1=anodo 2=catodo 3=emissor 4=coletor) com corte de 1,0 x 5,74 mm entre as fileiras", "optocoupler", "SOP-4")
     add(sot("SC70", 3, 0.65, 2.1, 0.7, 0.45), "transistor", "SC-70 / SOT-323 (3 pinos)", "nmos", "SOT323", "SOT-323")
     add(sot("SOT23-5", 5), "ci", "SOT-23-5", "ic", "SOT-23-5")
     add(sot("SOT23-6", 6), "ci", "SOT-23-6", "ic", "SOT-23-6")
