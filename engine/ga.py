@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from engine.drc import check
-from engine.model import (Board, Layout, Placement, Rect, all_placements, courtyard, netlist_hash, pad_net_map, pad_rect,
+from engine.model import (Board, Layout, Placement, Rect, all_placements, courtyard, netlist_hash, pad_net_map, pad_rect, slot_rects,
                           pads_bbox)
 from engine.ordering import heuristic_order, net_features, search_order
 from engine.router import RouteResult, route
@@ -145,6 +145,11 @@ class Problem:
                 q = courtyard(board, c, Placement(0, 0, rot * 90))
                 row.append((q.x0, q.y0, q.x1, q.y1))
             self.cyo.append(row)
+        # cortes (slots): relativos por peça e rotação; os das peças fixas são absolutos. Sem corte nada muda.
+        self.has_slots = any(c.fp.slots for c in board.components)
+        self.slo = [[[(q.x0, q.y0, q.x1, q.y1) for q in slot_rects(board.comp(r), Placement(0, 0, rot * 90))]
+                     for rot in range(4)] for r in self.mov]
+        self.fixed_sl = [(q.x0, q.y0, q.x1, q.y1) for r, p in fixed_pl.items() for q in slot_rects(board.comp(r), p)]
         self.cache: dict[bytes, Eval] = {}
         self.evals = 0
         self.pool = None
@@ -180,7 +185,7 @@ class Problem:
         o = self.cyo[k][rot]
         return Rect(x + o[0], y + o[1], x + o[2], y + o[3])
 
-    def _free(self, k: int, rot: int, X: np.ndarray, Y: np.ndarray, placed: np.ndarray, cols=None) -> np.ndarray:
+    def _free(self, k: int, rot: int, X: np.ndarray, Y: np.ndarray, placed: np.ndarray, cols=None, sl=None) -> np.ndarray:
         """Vetorizado: quais posições candidatas (X,Y) são legais para a peça k (região, keepouts, folga)."""
         o = self.cyo[k][rot]
         x0, y0, x1, y1 = X + o[0], Y + o[1], X + o[2], Y + o[3]
@@ -192,6 +197,26 @@ class Problem:
             hit = ((x0[:, None] - g < placed[None, :, 2]) & (placed[None, :, 0] < x1[:, None] + g)
                    & (y0[:, None] - g < placed[None, :, 3]) & (placed[None, :, 1] < y1[:, None] + g))
             ok &= ~hit.any(1)
+        if self.has_slots:
+            ok &= self._slots_ok(k, rot, X, Y, placed, sl)
+        return ok
+
+    def _slots_ok(self, k: int, rot: int, X, Y, placed: np.ndarray, sl) -> np.ndarray:
+        """Cortes: o corte da peça k fica na região e fora dos courtyards das outras; o courtyard de k fica fora dos cortes das outras."""
+        o, r = self.cyo[k][rot], self.b.region
+        ok = np.ones(len(X), dtype=bool)
+        if sl is not None and len(sl):
+            x0, y0, x1, y1 = X + o[0], Y + o[1], X + o[2], Y + o[3]
+            hit = ((x0[:, None] < sl[None, :, 2]) & (sl[None, :, 0] < x1[:, None])
+                   & (y0[:, None] < sl[None, :, 3]) & (sl[None, :, 1] < y1[:, None]))
+            ok &= ~hit.any(1)
+        for q in self.slo[k][rot]:
+            x0, y0, x1, y1 = X + q[0], Y + q[1], X + q[2], Y + q[3]
+            ok &= (x0 >= r.x0) & (y0 >= r.y0) & (x1 <= r.x1) & (y1 <= r.y1)
+            if len(placed):
+                hit = ((x0[:, None] < placed[None, :, 2]) & (placed[None, :, 0] < x1[:, None])
+                       & (y0[:, None] < placed[None, :, 3]) & (placed[None, :, 1] < y1[:, None]))
+                ok &= ~hit.any(1)
         return ok
 
     def legalize(self, ind: Ind, rng: np.random.Generator) -> Ind:
@@ -202,18 +227,22 @@ class Problem:
         m = len(self.fixed_cy)
         F = m
         cols = list(range(F))
+        sls = list(self.fixed_sl)
         for k in rng.permutation(self.n):
             k = int(k)
             x, y = int(ind.pos[k, 0]) // SNAP * SNAP, int(ind.pos[k, 1]) // SNAP * SNAP
             rot = int(ind.rot[k])
-            if not self._free(k, rot, np.array([x]), np.array([y]), placed[:m], cols)[0]:
-                ok = self._free(k, rot, x + self.offsets[:, 0], y + self.offsets[:, 1], placed[:m], cols)
+            sa = np.array(sls, dtype=np.int64).reshape(-1, 4) if self.has_slots else None
+            if not self._free(k, rot, np.array([x]), np.array([y]), placed[:m], cols, sa)[0]:
+                ok = self._free(k, rot, x + self.offsets[:, 0], y + self.offsets[:, 1], placed[:m], cols, sa)
                 if ok.any():
                     j = int(np.argmax(ok))
                     x, y = x + int(self.offsets[j, 0]), y + int(self.offsets[j, 1])
             ind.pos[k] = (x, y)
             o = self.cyo[k][rot]
             placed[m] = (x + o[0], y + o[1], x + o[2], y + o[3])
+            if self.has_slots:
+                sls += [(x + q[0], y + q[1], x + q[2], y + q[3]) for q in self.slo[k][rot]]
             cols.append(F + k)
             m += 1
         ind.ev = None
@@ -246,7 +275,12 @@ class Problem:
                 t = np.arange(1, n + 1) * SNAP * sgn
                 X = ind.pos[k, 0] + (t if axis == 0 else 0 * t)
                 Y = ind.pos[k, 1] + (t if axis == 1 else 0 * t)
-                ok = self._free(k, int(ind.rot[k]), X, Y, others, ocols)
+                sa = None
+                if self.has_slots:
+                    sa = np.array(list(self.fixed_sl) + [(ind.pos[j, 0] + q[0], ind.pos[j, 1] + q[1], ind.pos[j, 0] + q[2], ind.pos[j, 1] + q[3])
+                                                         for j in range(self.n) if j != k for q in self.slo[j][int(ind.rot[j])]],
+                                  dtype=np.int64).reshape(-1, 4)
+                ok = self._free(k, int(ind.rot[k]), X, Y, others, ocols, sa)
                 bad = np.nonzero(~ok)[0]
                 go = int(bad[0]) if len(bad) else n          # maior prefixo todo legal
                 if go:
@@ -267,7 +301,19 @@ class Problem:
                 n += 1
             n += sum(r.inflate(int(self.gapm[i, j])).intersects(o) for j, o in enumerate(self.fixed_cy))
             n += sum(r.inflate(int(self.gapm[i, F + j])).intersects(o) for j, o in enumerate(rects) if j > i)
+        if self.has_slots:
+            allsl = [(k, Rect(*q)) for k in range(self.n) for q in self._abs_slots(k, ind)]
+            fsl = [Rect(*q) for q in self.fixed_sl]
+            for k, q in allsl:
+                n += (not b.region.contains(q)) + sum(q.intersects(o) for o in self.fixed_cy)
+                n += sum(q.intersects(o) for j, o in enumerate(rects) if j != k)
+            for i, r in enumerate(rects):
+                n += sum(r.intersects(q) for q in fsl)
         return n
+
+    def _abs_slots(self, k: int, ind: Ind) -> list[tuple]:
+        x, y, rot = int(ind.pos[k, 0]), int(ind.pos[k, 1]), int(ind.rot[k])
+        return [(x + q[0], y + q[1], x + q[2], y + q[3]) for q in self.slo[k][rot]]
 
     def random_ind(self, rng: np.random.Generator, spread: float | None = None) -> Ind:
         s = spread if spread is not None else (self.floor * 3.0) ** 0.5 * 1e6 / 2

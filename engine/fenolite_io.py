@@ -293,8 +293,9 @@ def _remove_blocks(text: str, pattern: str) -> str:
     return "".join(out)
 
 
-def write_kicad_pcb(imp: Imported, placements: dict, tracks, vias, outline: Rect, out: str | Path) -> Path:
-    """Reescreve posições/rotações das peças otimizadas, troca o roteamento pelo novo e redesenha o contorno."""
+def write_kicad_pcb(imp: Imported, placements: dict, tracks, vias, outline: Rect, out: str | Path, slots: list[Rect] | tuple = ()) -> Path:
+    """Reescreve posições/rotações das peças otimizadas, troca o roteamento pelo novo e redesenha o contorno.
+    `slots`: cortes da placa (retângulos absolutos, nm, Y para cima), escritos como 4 gr_line em Edge.Cuts depois do contorno."""
     text = imp.src_text
     layer_name = {0: "F.Cu", 2: "In2.Cu", 3: "B.Cu"}
     f = lambda v: f"{v/1e6:.6f}".rstrip("0").rstrip(".")
@@ -325,6 +326,12 @@ def write_kicad_pcb(imp: Imported, placements: dict, tracks, vias, outline: Rect
     for a, b in zip(pts, pts[1:] + pts[:1]):
         add.append(f'\t(gr_line\n\t\t(start {f(a[0])} {f(a[1])})\n\t\t(end {f(b[0])} {f(b[1])})\n'
                    f'\t\t(stroke\n\t\t\t(width 0.05)\n\t\t\t(type solid)\n\t\t)\n\t\t(layer "Edge.Cuts")\n\t)\n')
+    for sr in slots:
+        sx0, sy0, sx1, sy1 = (sr.x0, -sr.y1, sr.x1, -sr.y0)
+        sp = [(sx0, sy0), (sx1, sy0), (sx1, sy1), (sx0, sy1)]
+        for a, b in zip(sp, sp[1:] + sp[:1]):
+            add.append(f'\t(gr_line\n\t\t(start {f(a[0])} {f(a[1])})\n\t\t(end {f(b[0])} {f(b[1])})\n'
+                       f'\t\t(stroke\n\t\t\t(width 0.05)\n\t\t\t(type solid)\n\t\t)\n\t\t(layer "Edge.Cuts")\n\t)\n')
     for t in tracks:
         add.append(f'\t(segment\n\t\t(start {f(t.a[0])} {f(-t.a[1])})\n\t\t(end {f(t.b[0])} {f(-t.b[1])})\n'
                    f'\t\t(width {f(t.width)})\n\t\t(layer "{layer_name[t.layer]}")\n\t\t(net "{t.net}")\n\t)\n')

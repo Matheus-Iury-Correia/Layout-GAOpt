@@ -83,7 +83,7 @@ export default {
       const [rx0, ry0, rx1, ry1] = info.region; const pad = 4;
       if (!vb) {
         let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
-        data.components.forEach((k) => { a = Math.min(a, k.court[0]); b = Math.min(b, k.court[1]); c = Math.max(c, k.court[2]); d = Math.max(d, k.court[3]); });
+        data.components.forEach((k) => { a = Math.min(a, k.court[0]); b = Math.min(b, k.court[1]); c = Math.max(c, k.court[2]); d = Math.max(d, k.court[3]); (k.slots || []).forEach((q) => { a = Math.min(a, q[0]); b = Math.min(b, q[1]); c = Math.max(c, q[2]); d = Math.max(d, q[3]); }); });
         vb = isFinite(a) ? { x: a - 3, y: b - 3, w: c - a + 6, h: d - b + 6 } : { x: rx0 - pad, y: ry0 - pad, w: rx1 - rx0 + 2 * pad, h: ry1 - ry0 + 2 * pad };
       }
       const asp = W / H; let { x, y, w, h: hh } = vb; if (w / hh < asp) { const nw = hh * asp; x -= (nw - w) / 2; w = nw; } else { const nh = w / asp; y -= (nh - hh) / 2; hh = nh; }
@@ -93,6 +93,12 @@ export default {
       const dim = (n) => (hi ? (n !== hi ? 0.18 : 1) : selNets.size ? (selNets.has(n) ? 1 : 0.18) : 1), cdim = (ref) => (SR.size && !SR.has(ref) ? 0.4 : 1);
       if (S.region) g.append(svg('rect', { x: rx0, y: ry0, width: rx1 - rx0, height: ry1 - ry0, fill: 'none', stroke: 'var(--muted)', 'stroke-dasharray': '1 1', 'stroke-width': 0.15 }));
       (info.blocked || []).forEach((b) => g.append(svg('rect', { x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1], fill: 'var(--danger)', 'fill-opacity': 0.12 })));
+      const slotRects = data.components.flatMap((c) => (c.slots || []).map((q) => ({ c, q })));
+      if (slotRects.length) {   // cortes da placa (acompanham a peça): hachurado escuro
+        const defs = svg('defs', {}), pt = svg('pattern', { id: 'slotHatch', width: 0.8, height: 0.8, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+        pt.append(svg('rect', { width: 0.8, height: 0.8, fill: 'var(--surface)' }), svg('line', { x1: 0, y1: 0, x2: 0, y2: 0.8, stroke: 'var(--text)', 'stroke-width': 0.25 })); defs.append(pt); g.append(defs);
+        slotRects.forEach(({ c, q }) => { const r = svg('rect', { class: 'slot-cut', x: q[0], y: q[1], width: q[2] - q[0], height: q[3] - q[1], fill: 'url(#slotHatch)', stroke: 'var(--text)', 'stroke-width': 0.12 }); r.append(svg('title', {}, `corte ${c.ref}`)); g.append(r); });
+      }
       if (S.court) data.components.forEach((c) => g.append(svg('rect', { x: c.court[0], y: c.court[1], width: c.court[2] - c.court[0], height: c.court[3] - c.court[1], fill: 'none', stroke: 'var(--court)', 'stroke-width': 0.12, 'stroke-dasharray': '0.6 0.4' })));
       for (const L of [3, 2, 0]) if (S[L]) data.tracks.filter((t) => t.layer === L).forEach((t) => g.append(svg('line', { x1: t.a[0], y1: t.a[1], x2: t.b[0], y2: t.b[1], stroke: LAYER_COL[L], 'stroke-width': t.w, 'stroke-linecap': 'round', opacity: 0.8 * dim(t.net) })));
       if (S.pads) data.components.forEach((c) => c.pads.forEach((p) => g.append(svg('rect', { x: p.r[0], y: p.r[1], width: p.r[2] - p.r[0], height: p.r[3] - p.r[1], fill: p.net ? netColor(p.net) : 'var(--pad)', 'fill-opacity': 0.85 * Math.min(dim(p.net), hi ? 1 : cdim(c.ref)), stroke: SR.has(c.ref) ? 'var(--accent)' : 'var(--surface)', 'stroke-width': SR.has(c.ref) ? 0.18 : 0.05 }, svg('title', {}, `${c.ref}.${p.n} · ${p.net || 'sem rede'} · ${c.fp}`)))));
@@ -148,7 +154,7 @@ export default {
       if (cdrag) {
         if (!cdrag.moved && Math.hypot(e.clientX - cdrag.cx, e.clientY - cdrag.cy) < 4) return; cdrag.moved = true;
         const [wx, wy] = toWorld(e), nx = snap(wx - cdrag.off[0]), ny = snap(wy - cdrag.off[1]), c = cdrag.c, dx = nx - c.x, dy = ny - c.y;
-        const mv = (r) => [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]; c.court = mv(c.court); c.pads.forEach((q) => { q.r = mv(q.r); }); c.x = nx; c.y = ny; draw(); return;
+        const mv = (r) => [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]; c.court = mv(c.court); (c.slots || []).forEach((q, i) => { c.slots[i] = mv(q); }); c.pads.forEach((q) => { q.r = mv(q.r); }); c.x = nx; c.y = ny; draw(); return;
       }
       if (!drag) return; const r = sv.getBoundingClientRect(), dx = ((e.clientX - drag.cx) / r.width) * drag.v.w, dy = ((e.clientY - drag.cy) / r.height) * drag.v.h; vb = { x: drag.v.x - dx, y: drag.v.y + dy, w: drag.v.w, h: drag.v.h }; draw(); });
     sv.addEventListener('pointerup', (e) => {

@@ -71,6 +71,7 @@ class Pad:
 class Footprint:
     name: str
     pads: tuple[Pad, ...]
+    slots: tuple[Rect, ...] = ()   # cortes (slots) da placa que acompanham a peça; nm relativos à origem, rotação 0
 
 
 @dataclass(frozen=True)
@@ -138,6 +139,18 @@ def pad_rect(pad: Pad, p: Placement) -> Rect:
     return Rect(cx - w // 2, cy - h // 2, cx - w // 2 + w, cy - h // 2 + h)
 
 
+def slot_rects(c: Component, p: Placement) -> list[Rect]:
+    """Cortes da peça já girados e deslocados (mesma transformação de pad_rect). Só TOP: peça em BOTTOM não tem corte."""
+    if not c.fp.slots or p.layer != 0:
+        return []
+    out = []
+    for s in c.fp.slots:
+        ax, ay = rotate(s.x0, s.y0, p.rot)
+        bx, by = rotate(s.x1, s.y1, p.rot)
+        out.append(Rect(p.x + min(ax, bx), p.y + min(ay, by), p.x + max(ax, bx), p.y + max(ay, by)))
+    return out
+
+
 def pads_bbox(c: Component, p: Placement) -> Rect:
     r = [pad_rect(pd, p) for pd in c.fp.pads]
     return Rect(min(a.x0 for a in r), min(a.y0 for a in r), max(a.x1 for a in r), max(a.y1 for a in r))
@@ -172,6 +185,12 @@ def validate_board(board: Board) -> list[str]:
             if (r, p) in seen:
                 errs.append(f"pad {r}.{p} em duas nets")
             seen[(r, p)] = n.name
+    for c in board.components:
+        for s in c.fp.slots:
+            for pd in c.fp.pads:
+                pr = pad_rect(pd, Placement(0, 0, 0))
+                if s.intersects(pr):
+                    errs.append(f"{c.ref}: corte intersecta o pad {pd.name}")
     for h in board.hot_nets:
         if h not in names:
             errs.append(f"hot net {h} inexistente")
