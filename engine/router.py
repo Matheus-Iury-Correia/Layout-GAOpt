@@ -22,7 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from engine.model import (Board, Placement, Rect, all_placements, courtyard, pad_net_map,
-                          pad_rect)
+                          pad_rect, slot_rects)
 
 
 _DIAG = math.sqrt(2.0)          # custo do passo diagonal (passo ortogonal = 1)
@@ -137,6 +137,9 @@ class _Session:
                 self.fixed.setdefault(nm, []).append(_Item(nm, cls_of.get(net, rules.default_class), lay, r))
                 if net:
                     self.pins[net].append((r, lay))
+        for c in board.components:   # cortes da placa: bloqueio de cobre em todas as camadas (folga = edge_clearance)
+            for q in slot_rects(c, full[c.ref]):
+                self.fixed.setdefault("~slot", []).append(_Item("~slot", rules.default_class, self.ALL, q))
         for k in board.blocked:
             self.fixed.setdefault("~keepout", []).append(_Item("~keepout", rules.default_class, self.ALL, k))
         self.copper: dict[str, list[_Item]] = {}
@@ -181,7 +184,7 @@ class _Session:
         g, ox, oy, nx, ny, rules = self.g, self.ox, self.oy, self.nx, self.ny, self.rules
         masks = [np.zeros((ny, nx), dtype=bool) for _ in self.ALL]
         for it in items:
-            r = rules.clearance(cls, it.cls) + radius
+            r = (rules.edge_clearance if it.net == "~slot" else rules.clearance(cls, it.cls)) + radius
             ex = it.rect
             i0, i1 = _idx_range(ex.x0 - r, ex.x1 + r, ox, g, nx)
             j0, j1 = _idx_range(ex.y0 - r, ex.y1 + r, oy, g, ny)
@@ -202,7 +205,7 @@ class _Session:
                 r = vradius + self.rules.via_pad_gap
                 for items in self.fixed.values():
                     for it in items:
-                        if it.net == "~keepout":
+                        if it.net in ("~keepout", "~slot"):
                             continue
                         e = it.rect
                         i0, i1 = _idx_range(e.x0 - r, e.x1 + r, ox, g, nx)

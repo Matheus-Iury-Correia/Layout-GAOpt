@@ -1,7 +1,7 @@
 """Converte placa/layout do motor (nm, Y para cima) em JSON de geometria em mm para o front-end."""
 from __future__ import annotations
 
-from engine.model import Board, Layout, Placement, all_placements, courtyard, pad_net_map, pad_rect
+from engine.model import Board, Layout, Placement, all_placements, courtyard, pad_net_map, pad_rect, slot_rects
 
 _NM = 1e6
 LAYER_NAMES = {0: "TOP", 1: "GND", 2: "INNER2", 3: "BOTTOM"}
@@ -38,6 +38,7 @@ def layout_json(board: Board, placements: dict[str, Placement], layout: Layout |
             "ref": c.ref, "fp": c.fp.name, "fixed": c.fixed is not None,
             "x": round(p.x / _NM, 3), "y": round(p.y / _NM, 3), "rot": p.rot, "layer": p.layer,
             "court": _r(courtyard(board, c, p)),
+            "slots": [_r(q) for q in slot_rects(c, p)],
             "pads": [{"n": pd.name, "net": pnm.get((c.ref, pd.name), ""), "r": _r(pad_rect(pd, p)), "thru": pd.thru} for pd in c.fp.pads],
         })
     out = {"components": comps, "tracks": [], "vias": []}

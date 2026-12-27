@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from engine.model import Board, Layout, Rect, all_placements, courtyard, pad_net_map, pad_rect
+from engine.model import Board, Layout, Rect, all_placements, courtyard, pad_net_map, pad_rect, slot_rects
 
 
 @dataclass(frozen=True)
@@ -123,8 +123,29 @@ def check(board: Board, layout: Layout, outline: Rect | None = None) -> list[Vio
                 vio.append(Violation("keepout", ref))
         if board.comp(ref).fixed is None and not board.region.contains(cy):
             vio.append(Violation("outside_region", ref))
+    # --- cortes (slots) que acompanham as peças
+    slots = [(c.ref, sr) for c in board.components for sr in slot_rects(c, full[c.ref])]
+    if slots:
+        for ref, sr in slots:
+            if not board.region.contains(sr):
+                vio.append(Violation("slot_region", f"{ref} corte fora da região"))
+            for oref, cy in cys:
+                if oref != ref and cy.intersects(sr):
+                    vio.append(Violation("slot_component", f"{ref} corte x courtyard {oref}"))
     # --- cobre
     items = copper_items(board, layout)
+    for ref, sr in slots:
+        for it in items:
+            if it[4] == "pad" and it[5].split(".")[0] == ref:
+                continue
+            g = sr.gap(it[3])
+            if g >= R.edge_clearance - 0.5:
+                continue
+            if len(it) > 6 and it[6]:
+                g = poly_dist(_rect_poly(sr), it[6])
+                if g >= R.edge_clearance - 0.5:
+                    continue
+            vio.append(Violation("slot_copper", f"{ref} corte x {it[0]}:{it[5]} L{it[2]} {g/1e6:.3f} mm < {R.edge_clearance/1e6:.3f}"))
     by_layer: dict[int, list] = {}
     for it in items:
         by_layer.setdefault(it[2], []).append(it)
