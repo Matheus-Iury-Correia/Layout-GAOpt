@@ -238,6 +238,10 @@ class Problem:
                 if ok.any():
                     j = int(np.argmax(ok))
                     x, y = x + int(self.offsets[j, 0]), y + int(self.offsets[j, 1])
+                else:   # sem vaga perto: varre o reticulado da região por distância crescente (T-067; só age onde antes falhava)
+                    far = self._far_slot(k, rot, x, y, placed[:m], cols, sa)
+                    if far is not None:
+                        x, y = far
             ind.pos[k] = (x, y)
             o = self.cyo[k][rot]
             placed[m] = (x + o[0], y + o[1], x + o[2], y + o[3])
@@ -247,6 +251,24 @@ class Problem:
             m += 1
         ind.ev = None
         return ind
+
+    def _far_slot(self, k: int, rot: int, x: int, y: int, placed: np.ndarray, cols, sl) -> tuple[int, int] | None:
+        """Vaga legal mais próxima de (x, y) em todo o reticulado SNAP da região, buscada em blocos por distância crescente."""
+        r, o = self.b.region, self.cyo[k][rot]
+        xs = np.arange(-(-(r.x0 - o[0]) // SNAP) * SNAP, (r.x1 - o[2]) // SNAP * SNAP + 1, SNAP, dtype=np.int64)
+        ys = np.arange(-(-(r.y0 - o[1]) // SNAP) * SNAP, (r.y1 - o[3]) // SNAP * SNAP + 1, SNAP, dtype=np.int64)
+        if not len(xs) or not len(ys):
+            return None
+        X, Y = np.meshgrid(xs, ys)
+        X, Y = X.ravel(), Y.ravel()
+        order = np.argsort((X - x) ** 2 + (Y - y) ** 2, kind="stable")
+        for i in range(0, len(order), 4096):
+            sel = order[i:i + 4096]
+            ok = self._free(k, rot, X[sel], Y[sel], placed, cols, sl)
+            if ok.any():
+                j = sel[int(np.argmax(ok))]
+                return int(X[j]), int(Y[j])
+        return None
 
     def compact(self, ind: Ind, rng: np.random.Generator, strength: float = 1.0, max_steps: int = 24) -> Ind:
         """Compactação local: cada peça (das mais distantes para as mais próximas do centro) desliza em direção ao

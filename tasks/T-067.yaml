@@ -1,13 +1,14 @@
 id: T-067
 title: Legalização do GA com folgas grandes entre classes (UART isolada)
 tier: critical
-depends_on: [T-065, T-066]
+depends_on: [T-001, T-065, T-066]
 goal: Fazer o GA rodar a placa uart_isolada (pair_clearance de 5,2 mm entre domínios), onde hoje nenhum sorteio aleatório fica legal.
 memory_refs: [R-14, T-065, T-066]
 contexto_usuario:
   - "Usuário (27/dez): escolheu criar esta tarefa. Achado na T-065: com pair_clearance de 5,2 mm a legalização (engine/ga.py, Problem.legalize, busca em offsets até 6 mm do ponto sorteado) deixa 1 a 27 conflitos em cada sorteio, e reference_point falha com 'nenhuma amostra aleatória legal para o ponto de referência' nas sementes 1 a 6. Sem pair_clearance os mesmos sorteios ficam todos legais."
 files_allowed:
   - engine/ga.py
+  - engine/__init__.py
   - tests/test_ga_legalize.py
   - tests/test_exemplos_circuitos.py
   - docs/ARQUITETURA.md
@@ -18,11 +19,10 @@ forbidden:
   - engine/router.py
   - engine/drc.py
   - engine/rules.py
-  - engine/__init__.py
   - .env
 spec:
   - "Ponto de partida: Problem.legalize só tenta offsets de até 6 mm. Quando nenhuma vaga é achada, acrescente uma busca em anéis crescentes (passo SNAP) até cobrir a região, ANTES de desistir. Só age onde hoje há falha: toda placa e semente em que a legalização atual acha vaga deve produzir exatamente o mesmo resultado."
-  - "Prove a equivalência: hash do archive (posições, rotações, nº de trilhas, comprimento) idêntico ao de origin/develop em halfbridge, inverter e chain6 com 2 sementes; se algum resultado mudar, pare e pergunte (RESULT_COMPAT está proibido de mudar sem decisão)."
+  - "Prove a equivalência: hash do archive (posições, rotações, nº de trilhas, comprimento) idêntico ao de origin/develop em halfbridge, inverter e chain6 com 2 sementes; DECIDIDO pelo usuário (29/dez): os hashes de halfbridge e inverter mudam (a busca ampla age onde antes a legalização falhava); aceitar e subir RESULT_COMPAT de 6 para 7 (engine/__init__.py). chain6 deve ficar igual."
   - "Remova o xfail dos testes (c) e (d) da UART em tests/test_exemplos_circuitos.py; eles devem passar: GA curto termina com ao menos uma solução e as regras de domínio e cortes valem. Registre na ata o tempo."
   - "tests/test_ga_legalize.py: (a) uart_isolada: 20 sorteios aleatórios legalizados têm 0 conflitos; (b) placa sem pair_clearance: resultado igual ao anterior (use um hash fixo calculado antes da mudança); (c) região pequena demais para a regra: legalize termina sem laço infinito e deixa conflitos."
   - "Se a causa real for outra (por exemplo ordem de colocação), registre na ata a evidência e escolha a correção mínima; não mude pair_clearance nem o footprint."
