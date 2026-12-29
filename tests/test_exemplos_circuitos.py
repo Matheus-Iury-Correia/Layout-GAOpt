@@ -70,11 +70,7 @@ def test_b_esquematico_reproduz_a_netlist_e_simbolos(bid):
         assert kinds["U1"] == "opamp"
 
 
-UART_XFAIL = pytest.mark.xfail(raises=RuntimeError, strict=False,
-                               reason="T-067: a legalização não separa os domínios com pair_clearance de 5,2 mm (nenhuma amostra legal)")
-
-
-@pytest.mark.parametrize("bid", [pytest.param("uart_isolada", marks=UART_XFAIL), "shunt_diferencial"])
+@pytest.mark.parametrize("bid", ["uart_isolada", "shunt_diferencial"])
 def test_c_ga_curto_termina(bid):
     b, _ = boards.load(bid)
     t = time.time()
@@ -83,7 +79,6 @@ def test_c_ga_curto_termina(bid):
     assert H.archive is not None
 
 
-@UART_XFAIL
 def test_d_uart_dominios_e_cortes():
     b, _ = boards.load("uart_isolada")
     P, H = run(b, GAConfig.recommended(pop=6, max_evals=24, seed=2))
