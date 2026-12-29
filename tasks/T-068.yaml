@@ -1,0 +1,44 @@
+id: T-068
+title: "Esquemático: corrida entre recarga de sugestões e clique (teste instável)"
+tier: standard
+depends_on: [T-064]
+goal: "Recusar uma sugestão de simetria no esquemático funciona sempre: o clique no checkbox nunca se perde por uma recarga assíncrona que refaz o DOM, e o teste test_sugestao_aparece_tracejada_e_some_ao_recusar passa em 20 execuções seguidas."
+memory_refs: [T-064, R-11]
+contexto_usuario:
+  - "Usuário (29/dez): pediu uma tarefa para o defeito do esquemático. Achado na T-067: o teste falha 2 de 3 vezes até em origin/develop, sem relação com o engine."
+  - "Diagnóstico do orquestrador (29/dez), por instrumentação: na falha, depois do clique o checkbox continua marcado e o fantasma continua no SVG (ghost=1, checked=true, 1 hint-box, 1 svg). O clique foi feito num elemento que já tinha sido substituído por um render() disparado por uma resposta atrasada de loadSugg()."
+  - "Causa provável em web/js/panels/netlist.js: loadSugg() é chamado por changed() (após a prévia), pelo botão 'Completar simetria' e pelo handler do evento 'draft' (origem 'layout'); cada resposta chama renderHead() e, com suggOpen, render() que recria o corpo inteiro (body.replaceChildren). Respostas fora de ordem ou repetidas refazem o DOM mesmo sem mudança de dados."
+files_allowed:
+  - web/js/panels/netlist.js
+  - tests/test_ui_schematic.py
+  - tasks/T-068.yaml
+  - memory/atas/T-068.md
+  - memory/memoria/T-068.json
+forbidden:
+  - app/magic.py
+  - app/schematic.py
+  - app/netlist.py
+  - web/js/schematic.js
+  - engine/ga.py
+  - docs/referencias/
+  - .env
+spec:
+  - "Reproduza primeiro: rode `python -m pytest tests/test_ui_schematic.py -q -k sugestao` 5 vezes e registre na ata quantas falham. Se não falhar nenhuma, rode o arquivo inteiro logo depois de `python -m pytest tests/test_exemplos_circuitos.py -q` (máquina carregada)."
+  - "loadSugg com número de sequência: cada chamada incrementa um contador e só a última resposta é aplicada; respostas antigas são descartadas sem mexer no DOM."
+  - "Depois de aplicar uma resposta, compare JSON.stringify(sugg) com o valor anterior; se for igual, não chame render() nem renderHead() (nenhuma recriação de DOM sem mudança de dados)."
+  - "Dedupe: o handler do evento 'draft' com origem 'layout' não deve disparar loadSugg se a edição de netlist não mudou desde a última carga (compare JSON.stringify de scenario.netlist, rules e net_classes)."
+  - "Exponha o estado de ocupado: o elemento raiz do painel ganha o atributo data-busy='1' enquanto houver prévia ou sugestão em voo e data-busy='0' quando tudo assentou."
+  - "tests/test_ui_schematic.py: no teste da sugestão, espere `[data-busy='0']` (via page.wait_for_selector) antes de clicar no checkbox e de afirmar a contagem de fantasmas. Acrescente um segundo teste que repete 5 vezes: abrir sugestões, recusar, aceitar de novo (checkbox marcado), desfazer tudo; todas as vezes sem timeout."
+  - "Não altere o esquema de dados (edição, sugestões, geometria): só ordem e frequência das atualizações do painel. Não commite capturas em docs/referencias (a suíte as reescreve; use git checkout nelas)."
+  - "Na ata, registre o que foi feito para encontrar a causa e se ela confere com o diagnóstico acima; se não, descreva a causa real."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_ui_schematic.py -q -k sugestao
+  - python -m pytest tests/test_ui_schematic.py -q
+acceptance_notes:
+  - "Rode também o teste de sugestão 10 vezes seguidas à mão (o validador só aceita um comando por linha); qualquer falha reprova."
+  - "O repositório não deve ficar com diferenças em docs/referencias depois dos testes."
+budget:
+  max_attempts: 2
+  max_minutes: 45
+  max_tokens: 60000
