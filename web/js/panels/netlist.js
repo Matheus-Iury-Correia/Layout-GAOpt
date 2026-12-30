@@ -19,6 +19,10 @@ export default {
     const head = h('div', { class: 'panel-opts' }), body = h('div', { class: 'fill', style: { overflow: 'auto' } }), foot = h('div', { class: 'panel-opts' });
     root.append(head, body, foot);
     const suggOn = {};
+    // ocupado = prévia agendada ou em voo, sugestões em voo; a interface (e os testes) esperam data-busy='0' antes de agir
+    let inflight = 0, suggSeq = 0, suggKey = null;
+    const busyMark = () => { root.dataset.busy = (timer || inflight > 0) ? '1' : '0'; };
+    root.dataset.busy = '1';
     let P = null, pBoard = null, err = '', timer = null, sugg = [], suggOpen = false, sel = null, hot = null;   // P: última prévia válida do servidor
 
     const D = () => state.draft;
@@ -35,20 +39,32 @@ export default {
     function changed() {
       clearTimeout(timer);
       timer = setTimeout(async () => {
+        timer = null; inflight++; busyMark();
         try {
           const d = D(); const sc = { rules: d.scenario.rules, net_classes: d.scenario.net_classes, netlist: d.scenario.netlist };
           P = await post('/api/setup/preview', { board: d.board, scenario: sc }); pBoard = d.board; err = ''; d.warnings = P.warnings; d.setup = { ...P, board: d.board };
           state.bus.emit('draft', null);
           loadSugg();
         } catch (e) { err = e.message; }
-        render();
+        render(); inflight--; busyMark();
       }, 200);
-      renderHead();
+      busyMark(); renderHead();
     }
-    async function loadSugg() {
-      const d = D(); if (!nEdits()) { sugg = []; renderHead(); return; }
-      try { sugg = (await post('/api/netlist/suggest', { board: d.board, scenario: { rules: d.scenario.rules, net_classes: d.scenario.net_classes, netlist: d.scenario.netlist } })).suggestions; } catch { sugg = []; }
-      renderHead(); if (suggOpen) render();
+    // só a resposta mais recente vale (suggSeq); sem mudança nos dados não recria o DOM (T-068); force ignora o cache de chave
+    async function loadSugg(force = false) {
+      const d = D(); const my = ++suggSeq;
+      if (!nEdits()) { if (sugg.length) { sugg = []; renderHead(); } suggKey = null; return; }
+      const sc = { rules: d.scenario.rules, net_classes: d.scenario.net_classes, netlist: d.scenario.netlist };
+      const key = d.board + JSON.stringify(sc);
+      if (!force && key === suggKey) return;
+      inflight++; busyMark();
+      let nova = [];
+      try { nova = (await post('/api/netlist/suggest', { board: d.board, scenario: sc })).suggestions; } catch { nova = []; }
+      inflight--; busyMark();
+      if (my !== suggSeq) return;
+      suggKey = key;
+      if (JSON.stringify(nova) === JSON.stringify(sugg)) return;
+      sugg = nova; renderHead(); if (suggOpen) render();
     }
     const upd = (fn) => { fn(E()); changed(); };
 
@@ -70,7 +86,7 @@ export default {
           Object.entries(P?.netlist.symbol_styles || { caixa: 'Caixas (genérico)' }).map(([k, v]) => h('option', { value: k, selected: (cfg.style || 'ansi') === k, text: v })))),
         h('span', { class: 'badge', title: 'edições pendentes neste cenário' }, `${n} edição(ões)`),
         P?.netlist_report && n ? h('span', { class: 'badge', title: `hash antes ${P.netlist_report.hash_before.slice(0, 8)} → depois ${P.netlist_report.hash_after.slice(0, 8)}` }, `netlist ${P.netlist_report.hash_before.slice(0, 6)}→${P.netlist_report.hash_after.slice(0, 6)}`) : null,
-        h('button', { class: 'btn sm' + (sugg.length ? ' primary' : ''), title: 'Procura simetrias que faltam (ex.: o mesmo resistor/diodo no outro gate) e propõe completar', onclick: async () => { suggOpen = !suggOpen; if (suggOpen) await loadSugg(); render(); } }, `✨ Completar simetria${sugg.length ? ` (${sugg.length})` : ''}`),
+        h('button', { class: 'btn sm' + (sugg.length ? ' primary' : ''), title: 'Procura simetrias que faltam (ex.: o mesmo resistor/diodo no outro gate) e propõe completar', onclick: async () => { suggOpen = !suggOpen; if (suggOpen) await loadSugg(true); render(); } }, `✨ Completar simetria${sugg.length ? ` (${sugg.length})` : ''}`),
         n ? h('button', { class: 'btn sm danger', onclick: () => { D().scenario.netlist = EMPTY(); setSel({ refs: [] }, 'nl'); changed(); } }, 'Desfazer tudo') : null].filter(Boolean));
     }
 
@@ -246,10 +262,10 @@ export default {
     }
 
     async function init() { try { if (await ensure()) { E(); changed(); } } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, 'Erro: ' + e.message)); } }
-    const off = [state.bus.on('draft', (src) => { if (src === 'layout') { P = D()?.setup || P; err = ''; renderHead(); loadSugg(); render(); } }), state.bus.on('selection', (src) => { if (src !== 'nl-silent') render(); })];
+    const off = [state.bus.on('draft', (src) => { if (src === 'layout') { P = D()?.setup || P; err = ''; renderHead(); loadSugg(); render(); busyMark(); } }), state.bus.on('selection', (src) => { if (src !== 'nl-silent') render(); })];
     // a troca de placa acontece no painel de setup (sem evento): confere de tempos em tempos e recarrega este painel
     const watch = setInterval(() => { const b = D()?.board; if (pBoard && b && b !== pBoard) { pBoard = null; geoCache.clear(); vbKeep = null; init(); } }, 600);
     renderHead(); init();
-    return { destroy() { clearInterval(watch); clearTimeout(timer); off.forEach((f) => f()); root.remove(); }, resize() {} };
+    return { destroy() { clearInterval(watch); clearTimeout(timer); suggSeq++; off.forEach((f) => f()); root.remove(); }, resize() {} };
   },
 };
