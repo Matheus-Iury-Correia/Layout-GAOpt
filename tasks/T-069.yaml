@@ -1,0 +1,55 @@
+id: T-069
+title: "BOM em XLSX: leitura, conferência por gathering contra o circuito e exportação"
+tier: standard
+depends_on: [T-064, T-065, T-067]
+goal: "Ler uma BOM XLSX da empresa (designators como IC500, R512), separar os circuitos pela coluna de gathering, conferir cada gathering contra um circuito já existente no otimizador (designators e footprints) usando a biblioteca de footprints e o banco de símbolos já existentes, e exportar a BOM da solução com os designators da empresa."
+memory_refs: [ADR-011, R-11, T-062, T-065]
+contexto_usuario:
+  - "Usuário (30/dez): os designators seguem regras de negócio da empresa; por exemplo, o circuito do MCU de controle do inversor tem todos os componentes começando em 500 (o primeiro IC é IC500, depois IC501, IC502...). Para cada circuito (gathering) da BOM, os componentes precisam ter match entre a otimização e a lista real."
+  - "Respostas do usuário (30/dez): a BOM NÃO traz conectividade; a importação só confere e atualiza circuitos que já existem no otimizador (não cria circuito novo). O gathering vem de uma COLUNA da BOM. Primeira versão só em XLSX (leitura e exportação). O match verifica designators idênticos e footprint compatível; diverge = relatório de diferenças, sem bloquear a otimização. Casamento de refs por TABELA DE CORRESPONDÊNCIA MANUAL (ref da otimização para designator da BOM), com sugestão automática quando footprint e valor identificam um único candidato, salva no cenário. Exportação em XLSX com as mesmas colunas da importação."
+  - "Restrições do projeto: sem dependência nova (só numpy; XLSX com zipfile e xml.etree da biblioteca padrão), tudo local, sem dado real de cliente (fixtures de teste inventadas, geradas pelo próprio write_xlsx)."
+files_allowed:
+  - app/bom.py
+  - app/server.py
+  - tests/test_bom.py
+  - docs/BOM.md
+  - tasks/T-069.yaml
+  - memory/atas/T-069.md
+  - memory/memoria/T-069.json
+forbidden:
+  - engine/*
+  - app/netlist.py
+  - app/scenario.py
+  - app/schematic.py
+  - web/*
+  - .env
+signatures:
+  - "app/bom.py: read_xlsx(data: bytes, max_rows: int = 20000) -> dict[str, list[list[str]]]  # planilha -> linhas de texto"
+  - "app/bom.py: write_xlsx(sheet: str, rows: list[list]) -> bytes"
+  - "app/bom.py: parse_bom(rows: list[list[str]], mapping: dict[str, str | int]) -> dict  # {'items': [...], 'gatherings': {...}, 'errors': [...], 'warnings': [...]}"
+  - "app/bom.py: match_circuit(board: Board, items: list[dict], gathering: str, refmap: dict[str, str]) -> dict"
+  - "app/bom.py: export_rows(board: Board, solution: dict, scenario: dict | None) -> list[list]"
+spec:
+  - "Leitor XLSX com zipfile + xml.etree: lê xl/workbook.xml, xl/_rels/workbook.xml.rels, xl/sharedStrings.xml e xl/worksheets/sheetN.xml; células t='s' (texto compartilhado), t='inlineStr', t='str', numéricas (inteiro sem '.0'); referência de coluna 'AB12' vira índice; células vazias entre colunas preservadas como ''. Defesas: recuse arquivo que não é zip, soma de tamanhos descompactados acima de 20 MB, mais de max_rows linhas, e qualquer XML com '<!DOCTYPE' ou '<!ENTITY'; erro claro em português (ValueError)."
+  - "write_xlsx escreve um .xlsx mínimo e válido (cadeia [Content_Types].xml, _rels/.rels, xl/workbook.xml, xl/_rels/workbook.xml.rels, xl/worksheets/sheet1.xml) com strings inline (t='inlineStr') e números como numéricos; read_xlsx(write_xlsx(...)) devolve as mesmas linhas (teste de ida e volta, inclusive acentos e células vazias)."
+  - "parse_bom: mapping = {'designator': coluna, 'gathering': coluna, 'value': coluna, 'mpn': coluna, 'footprint': coluna}, onde coluna é o texto do cabeçalho (comparado sem acento, sem caixa, sem espaços nas pontas) ou o índice; designator e gathering são obrigatórios, os demais opcionais. Cada linha vira item {designator, gathering, value, mpn, footprint, row}. Uma célula de designator com lista ('R512, R513') vira um item por designator (separadores vírgula, ponto e vírgula ou espaço); intervalos NÃO são expandidos (aviso 'intervalo não expandido' e a linha é ignorada). Designator vazio ou linha sem gathering: ignora a linha e registra aviso com o número da linha. Designator duplicado em toda a BOM: erro (não ignora)."
+  - "Bloco numérico por gathering: separe o designator em prefixo e número (regex ^([A-Za-z]+)(\\d+)$; fora disso vira aviso 'designator fora do padrão'). Para cada gathering informe {n, bloco_min, bloco_max, blocos: contagem por centena}; se o gathering tem mais de uma centena (ex.: 5xx e 6xx), o aviso 'gathering espalhado em mais de um bloco' lista os designators fora da centena dominante. O numero do designator NÃO é usado para decidir o gathering (a coluna manda)."
+  - "match_circuit(board, items, gathering, refmap): considera só os items do gathering. refmap leva ref da otimização para designator da BOM. Resultado: {'matched': [{ref, designator, footprint_bom, footprint_board, fp_status, value, mpn}], 'sem_bom': [refs da placa sem par], 'sem_placa': [designators do gathering sem par], 'sugestoes': [{ref, designator, motivo}], 'duplicados': [...], 'resumo': {...}}. fp_status: 'ok' se o footprint da BOM resolve (por library.get, que já trata apelidos, ou por netlist.footprints(board)) para o mesmo footprint do componente; 'incompativel' se resolve para outro; 'desconhecido' se não resolve ou a coluna está vazia. Refs do refmap inexistentes na placa ou designators inexistentes no gathering entram em 'erros' (não levantam exceção)."
+  - "Sugestões automáticas (nunca aplicadas sozinhas): para cada ref da placa sem par e cada item do gathering sem par com o mesmo footprint resolvido, sugira o par apenas quando existir exatamente UM candidato recíproco, considerando também o mesmo valor quando os dois lados têm valor. Se a ref já é igual ao designator (designators idênticos), o par entra em 'matched' sem precisar de refmap."
+  - "Banco compartilhado: toda resolução de footprint usa engine.library e app.netlist.footprints (mesmas fontes da tabela e do esquemático); o resultado informa também o símbolo (app.symbols.default_symbol) do componente. Proibido criar tabela nova de footprints ou de símbolos."
+  - "Endpoints em app/server.py: POST /api/bom/parse (corpo = bytes do .xlsx, query ?sheet=nome opcional; devolve {sheets, sheet, header, preview (10 linhas), suggested_mapping} com o mapeamento sugerido por nomes comuns: designator|ref|reference, gathering|circuito|grupo, valor|value, mpn|part number, footprint|encapsulamento|package); POST /api/bom/match (JSON {board, scenario, rows, mapping, gathering, refmap}; aplica o cenário como /api/netlist/schematic, devolve parse + match_circuit)."
+  - "O cenário guarda apenas apresentação: scenario.bom = {gathering, refmap, mapping, arquivo (nome), aplicado: bool}. O servidor NÃO grava o arquivo da BOM; a interface reenvia as linhas. Para 'aplicar' valores e MPN, o servidor devolve {'values': {ref: valor}, 'mpn': {ref: mpn}} (chaves = ref da placa) que a interface copia para scenario.netlist.values e mpn (mapas que já existem e ficam fora do hash e de is_empty); não altere app/netlist.py nem app/scenario.py."
+  - "Exportação: em app/server.py acrescente o formato 'bom' ao _export existente (GET /api/runs/<id>/export?i=<n>&fmt=bom) que devolve um .xlsx com cabeçalho Designator, Gathering, Valor, MPN, Footprint, X (mm), Y (mm), Rotacao, Camada, uma linha por componente da solução, usando r.scenario['bom'] (refmap e gathering) e r.scenario['netlist'] (values, mpn): designator = refmap.get(ref, ref); componente sem correspondência mantém a ref e a coluna Gathering vazia. Ordene por designator com ordem natural (R9 antes de R10). Nomeie o arquivo <rótulo>_sol<i>_bom.xlsx."
+  - "tests/test_bom.py (fixtures geradas por write_xlsx, nomes inventados): (a) ida e volta do XLSX com acentos e células vazias; (b) rejeita arquivo não-zip, XML com DOCTYPE e zip com tamanho descompactado acima do limite; (c) parse_bom com cabeçalho sem acento/maiúsculas, lista 'R512, R513', intervalo ignorado com aviso, duplicado = erro; (d) bloco numérico: gathering com tudo em 5xx sem aviso, gathering com 6xx isolado gera aviso listando o designator; (e) match na meia-ponte (halfbridge) e no shunt_diferencial: BOM inventada com 9 itens IC500.. e refmap completo dá 0 sem_bom, 0 sem_placa, fp_status ok; (f) footprint com apelido da biblioteca (R0603 vs 0603) resolve 'ok', footprint de outro tamanho 'incompativel', texto livre 'desconhecido'; (g) sugestão só quando há um único candidato (dois resistores iguais, valores diferentes: sugere pelo valor; valores iguais: não sugere); (h) refmap com ref inexistente vira erro no relatório sem exceção; (i) endpoints parse e match e export via servidor em thread (padrão dos outros testes), conferindo o cabeçalho e a ordem natural do XLSX exportado; (j) designators idênticos (placa cujas refs já são as da BOM) casam sem refmap."
+  - "docs/BOM.md: formato esperado (colunas), regras de gathering e de bloco, como o casamento funciona (tabela manual, sugestões), fp_status, o que fica no cenário (scenario.bom, values, mpn), formato do XLSX exportado e o que NÃO é feito (não cria circuito, não importa conectividade, intervalos de designators, outros formatos)."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_bom.py -q
+  - python -m pytest -q
+acceptance_notes:
+  - "Sem dependência nova: openpyxl e similares são proibidos."
+  - "Fixtures nunca devem conter dados reais de cliente."
+budget:
+  max_attempts: 2
+  max_minutes: 90
+  max_tokens: 100000

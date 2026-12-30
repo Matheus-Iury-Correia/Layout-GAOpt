@@ -1,0 +1,49 @@
+id: T-070
+title: "Aba de BOM e circuitos: importar XLSX por gathering, casar refs e exportar"
+tier: standard
+depends_on: [T-069, T-068]
+goal: "Nova aba (painel) 'BOM e circuitos' na interface: o usuário carrega a BOM XLSX, mapeia colunas, escolhe o gathering, casa as refs da otimização com os designators da empresa, vê o relatório de footprints e símbolos (mesmo banco da tabela e do esquemático) e exporta a BOM da solução."
+memory_refs: [T-069, T-064, docs/INTERFACE]
+contexto_usuario:
+  - "Usuário (30/dez): quer uma aba de importação que importa os circuitos pelos gatherings e compartilha o banco de footprints e o de esquemático (símbolos) com o resto da ferramenta."
+  - "Respostas do usuário (30/dez): só XLSX; conferir designators e footprint; relatório sem bloquear a otimização; casamento por tabela manual com sugestões; exportação em XLSX com as mesmas colunas."
+files_allowed:
+  - web/js/panels/bom.js
+  - web/js/main.js
+  - web/styles.css
+  - web/index.html
+  - tests/test_ui_bom.py
+  - docs/INTERFACE.md
+  - docs/BOM.md
+  - tasks/T-070.yaml
+  - memory/atas/T-070.md
+  - memory/memoria/T-070.json
+forbidden:
+  - engine/*
+  - app/*
+  - web/js/panels/netlist.js
+  - web/js/schematic.js
+  - docs/referencias/
+  - .env
+spec:
+  - "Leia docs/BOM.md e os endpoints da T-069 antes de começar; não crie endpoint novo (se faltar algo, registre na ata e pare)."
+  - "Novo painel web/js/panels/bom.js (padrão dos outros em web/js/panels/*.js: export default {label, defaults, create(host, ctx, cfg)}), registrado em web/js/main.js com o nome 'BOM e circuitos' e um preset de layout 'BOM e circuitos' (setup + bom + layout), como o preset 'Netlist e esquemático'."
+  - "Fluxo do painel, em 4 blocos: (1) arquivo: botão/área para escolher .xlsx, envia os bytes a POST /api/bom/parse, mostra planilhas (select) e pré-visualização de 10 linhas; (2) mapeamento: um select por campo (designator, gathering, valor, MPN, footprint) com o sugerido já escolhido; (3) gathering: select com os gatherings encontrados, cada um com contagem e faixa de bloco (ex.: 'MCU inversor, 14 itens, 500 a 513'), avisos de bloco/padrão em destaque; (4) casamento: tabela com uma linha por ref da otimização e select de designator (opções = designators do gathering ainda livres), coluna de footprint da BOM, footprint da placa, símbolo e selo de fp_status (ok, incompatível, desconhecido), botão 'Aceitar sugestões' (aplica todas, só depois do clique) e lista de designators sem placa."
+  - "Relatório: badge de resumo com contagens (casados, sem BOM, sem placa, footprint ok/incompatível/desconhecido). Divergência só mostra aviso; nenhum botão de executar é desabilitado. Chamar POST /api/bom/match com debounce de 300 ms e número de sequência (descartar respostas antigas, sem recriar o DOM se a resposta for igual, como na T-068)."
+  - "Botão 'Aplicar valores e MPN ao cenário': copia values e mpn do relatório para state.draft.scenario.netlist.values e .mpn (mapas existentes) e grava state.draft.scenario.bom = {gathering, refmap, mapping, arquivo, aplicado: true}; emite o evento 'draft' como o painel de netlist faz e confirma com toast. O esquemático e a tabela passam a mostrar valor e MPN sem outra ação."
+  - "Banco compartilhado visível: o selo de footprint abre/mostra a entrada da biblioteca (família, descrição, pads) e o símbolo padrão vindos de /api/setup/preview (P.netlist.footprints e components[].symbol); proibido embutir lista de footprints no JavaScript."
+  - "Exportar: botão 'Exportar BOM (XLSX)' ativo quando houver execução e solução selecionadas no store (mesmo critério do botão de exportar existente em web/js/panels/runs.js: leia-o e reutilize a seleção do store, sem editar runs.js); abre GET /api/runs/<id>/export?i=<n>&fmt=bom."
+  - "Acessibilidade e tema: controles com aria-label, funciona em claro e escuro com as variáveis CSS existentes (sem cores fixas), largura mínima do painel como os demais."
+  - "tests/test_ui_bom.py (Playwright, mesmo padrão de tests/test_ui_schematic.py; pule a visita guiada com localStorage 'pcbc.tour.done'; XLSX gerado no teste com app.bom.write_xlsx, nomes inventados): (a) carregar a BOM de 9 itens do shunt_diferencial (IC500...), mapeamento sugerido correto, gathering listado com faixa 500 a 508; (b) sem correspondência: 9 refs 'sem BOM' e sugestões oferecidas pelo footprint e valor; 'Aceitar sugestões' preenche a tabela; (c) correspondência completa: resumo 9 casados, footprints ok; um footprint trocado na BOM mostra 'incompatível'; (d) 'Aplicar valores e MPN' faz o esquemático e a tabela mostrarem o valor de uma peça; (e) exportar BOM: depois de uma execução curta (GA mínimo), o link baixa um .xlsx cujo cabeçalho começa com Designator e cujas linhas usam os designators da tabela; (f) arquivo inválido (texto) mostra erro legível, sem quebrar o painel; (g) sem erros de console."
+  - "docs/INTERFACE.md: seção do painel 'BOM e circuitos'. docs/BOM.md: acrescente a seção de uso da aba com as etapas. Não commite capturas (a suíte reescreve docs/referencias)."
+acceptance_commands:
+  - python -m ruff check .
+  - python -m pytest tests/test_ui_bom.py -q
+  - python -m pytest -q
+acceptance_notes:
+  - "Se T-068 ainda não estiver integrada, esta tarefa não pode começar (depends_on)."
+  - "Divergência de BOM nunca bloqueia a otimização (decisão do usuário)."
+budget:
+  max_attempts: 2
+  max_minutes: 90
+  max_tokens: 100000

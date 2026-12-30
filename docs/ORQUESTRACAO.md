@@ -88,3 +88,8 @@ Depois ler só `memory/INDEX.md` e as atas novas. Skill pessoal equivalente: `at
 - "Mostrar sugestões no desenho" não dizia como; sem pesquisa/decisão fechada o operário escolhe (aqui: regerar a geometria com as sugestões aplicadas). Contratos de UI devem trazer o comportamento esperado em frases testáveis.
 - Testes de UI ganham muito com dois ajustes: ignorar o tour inicial via `localStorage` e esperar o redesenho com debounce antes de interagir (veja `tests/test_ui_schematic.py`).
 - Bug anterior descoberto de passagem (painel de netlist não recarregava ao trocar de placa): testes de interface de ponta a ponta acham falhas que testes de API não acham.
+
+## Achados ao criar T-069/T-070 (BOM por gathering)
+- Pedido ambíguo em quatro pontos (fonte da conectividade, definição de gathering, formato, regra de match) mais o casamento de refs genéricas com designators da empresa: resolvido com duas rodadas de AskUserQuestion antes de escrever os contratos; as respostas estão em `contexto_usuario`.
+- Uma BOM não traz conectividade; por isso a importação só confere circuitos existentes (decisão do usuário). Criar circuito novo a partir de BOM + netlist fica como tarefa futura.
+- T-060 passou a depender de T-069 e T-070 (arquivos compartilhados: app/server.py, web/js/main.js, web/index.html).
