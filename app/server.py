@@ -121,6 +121,34 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json(schematic.generate(board, nl, (nl or {}).get("symbols"), d.get("options")))
                 except ValueError as e:
                     return self._err(400, f"edição inválida: {e}")
+            if u.path == "/api/bom/parse":
+                from app import bom
+                sheets = bom.read_xlsx(body)
+                names = list(sheets)
+                want = (parse_qs(u.query).get("sheet") or [names[0] if names else ""])[0]
+                if want not in sheets:
+                    return self._err(400, f"planilha inexistente: {want}")
+                rows = sheets[want]
+                head = [str(c) for c in rows[0]] if rows else []
+                return self._json({"sheets": names, "sheet": want, "header": head, "preview": rows[1:11], "rows": rows,
+                                   "suggested_mapping": bom.suggest_mapping(head)})
+            if u.path == "/api/bom/match":
+                from app import bom
+                d = json.loads(body or b"{}")
+                board, ini = B.load(d.get("board", "halfbridge"))
+                try:
+                    board = SC.apply_full(board, ini, d.get("scenario"))[0]
+                except ValueError as e:
+                    return self._err(400, f"edição inválida: {e}")
+                parsed = bom.parse_bom(d.get("rows") or [], d.get("mapping") or {})
+                gname = d.get("gathering") or ""
+                values = (((d.get("scenario") or {}).get("netlist") or {}).get("values")) or {}
+                rep = bom.match_circuit(board, parsed["items"], gname, d.get("refmap") or {}, values) if gname else None
+                out = {"parse": {k: parsed[k] for k in ("gatherings", "errors", "warnings")}, "match": rep}
+                out["parse"]["n_items"] = len(parsed["items"])
+                if rep:
+                    out["apply"] = bom.apply_values(rep)
+                return self._json(out)
             m = re.fullmatch(r"/api/runs/(\w+)/stop", u.path)
             if m:
                 return self._json({"ok": self.mgr.stop(m[1])})
@@ -220,8 +248,14 @@ class Handler(BaseHTTPRequestHandler):
         if fmt == "json":
             doc = dict(run=r.summary(), scenario=r.scenario, solution=sol)
             return self._download(json.dumps(clean(doc), indent=1, allow_nan=False).encode(), base + ".json", "application/json")
+        if fmt == "bom":
+            from app import bom
+            board, ini = B.load(r.board_id)
+            board = SC.apply_full(board, ini, r.scenario)[0]
+            data = bom.write_xlsx("BOM", bom.export_rows(board, sol, r.scenario))
+            return self._download(data, base + "_bom.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         if fmt != "kicad":
-            return self._err(400, "formato desconhecido (json|kicad)")
+            return self._err(400, "formato desconhecido (json|kicad|bom)")
         if not r.board_id.startswith("kicad:"):
             return self._err(400, "exportar .kicad_pcb só vale para placas importadas do KiCad; use json")
         import tempfile
