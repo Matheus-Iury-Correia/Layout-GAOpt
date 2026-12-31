@@ -46,3 +46,10 @@ Só `zipfile` e `xml.etree`. Recusa arquivo que não é zip, descompactado acima
 
 ## Fora do escopo
 Criar circuito a partir da BOM (falta conectividade), outros formatos (CSV), expansão de intervalos de designators, bloqueio da otimização.
+
+## Uso na interface (aba "BOM e circuitos")
+Layout predefinido "BOM e circuitos" (setup + painel BOM + layout). Fluxo: escolher a placa, carregar o `.xlsx`, conferir o mapeamento de colunas
+(sugerido pelos nomes), escolher o gathering (nome, nº de itens, faixa de designators) e preencher a tabela de correspondência
+(ref da placa → designator da empresa). "Aceitar sugestões" só preenche pares únicos e recíprocos; "Limpar correspondência" zera a tabela.
+O selo de footprint (`ok`, `incompatível`, `desconhecido`) é só aviso. "Aplicar valores e MPN ao cenário" grava em `scenario.netlist.values/mpn`
+e `scenario.bom`. "Exportar BOM (XLSX)" usa a solução 0 da execução ativa (designators da tabela).

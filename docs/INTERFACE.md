@@ -41,3 +41,9 @@ O painel de netlist, aba Esquemático, usa por padrão o estilo ANSI (Altium); I
 - Duplo clique no valor edita `netlist.values`; arrastar de um pino a outro grava `netlist.connect` (o segundo pino passa para a rede do primeiro ou para uma rede nova `N_<ref>_<pad>`). Edições de valor, MPN, símbolo e motivo agora contam como edições pendentes.
 - **Gêmeos A/B** marca os componentes gêmeos (mesma cor e letra). **Completar simetria** mostra as peças sugeridas no próprio desenho, tracejadas em rosa; desmarcar a sugestão a remove do desenho.
 - A troca de placa no painel de setup agora recarrega o painel de netlist.
+
+## Painel "BOM e circuitos" (T-070)
+Importa BOM XLSX (`POST /api/bom/parse`), confere um gathering contra a placa do rascunho (`POST /api/bom/match`, com debounce de 300 ms) e
+mostra a tabela de correspondência manual com sugestões. Aplicar escreve valor e MPN no cenário (fora do hash). Exporta a BOM da solução 0 da
+execução ativa via `GET /api/runs/<id>/solutions/0/export?format=bom`. Marca `data-busy` na raiz do painel enquanto há requisição ou timer pendente.
+Erros (arquivo inválido) aparecem em `role=alert` sem quebrar o painel. Seleção da solução a exportar não existe ainda (usa a 0).
