@@ -12,8 +12,9 @@ import pareto from './panels/pareto.js';
 import layout from './panels/layout.js';
 import logP from './panels/log.js';
 import netlist from './panels/netlist.js';
+import bom from './panels/bom.js';
 
-const TYPES = { setup, kpis, runs: runsP, convergence: conv, pareto, layout, log: logP, netlist };
+const TYPES = { setup, kpis, runs: runsP, convergence: conv, pareto, layout, log: logP, netlist, bom };
 const LS = 'pcbc.layout.v1', LST = 'pcbc.theme';
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* indisponível */ } } };
 
@@ -24,6 +25,7 @@ const PRESETS = {
   'Comparação de execuções': () => [P('c1', 'setup', 0, 0, 3, 24), P('r1', 'runs', 3, 0, 9, 6), P('v1', 'convergence', 3, 6, 3, 11, { y: 'hv' }), P('v2', 'convergence', 6, 6, 3, 11, { y: 'best_area' }), P('v3', 'convergence', 9, 6, 3, 11, { y: 'feas_frac' }), P('p1', 'pareto', 0, 17, 6, 12), P('p2', 'pareto', 6, 17, 6, 12, { x: 0, y: 2 })],
   'Foco no layout': () => [P('c1', 'setup', 0, 0, 3, 22), P('l1', 'layout', 3, 0, 9, 18), P('k1', 'kpis', 0, 16, 3, 8), P('v1', 'convergence', 3, 18, 4, 9), P('p1', 'pareto', 7, 18, 5, 9), P('r1', 'runs', 0, 24, 3, 7)],
   'Netlist e esquemático': () => [P('c1', 'setup', 0, 0, 3, 26), P('n1', 'netlist', 3, 0, 9, 14), P('l1', 'layout', 3, 14, 9, 17, { sol: 'draft' })],
+  'BOM e circuitos': () => [P('c1', 'setup', 0, 0, 3, 26), P('b1', 'bom', 3, 0, 9, 14), P('l1', 'layout', 3, 14, 9, 17, { sol: 'draft' })],
   'Cenário e regras': () => [P('c1', 'setup', 0, 0, 5, 30), P('l1', 'layout', 5, 0, 7, 16), P('k1', 'kpis', 5, 16, 7, 6), P('v1', 'convergence', 5, 22, 4, 8), P('p1', 'pareto', 9, 22, 3, 8)],
   'Dois layouts lado a lado': () => [P('c1', 'setup', 0, 0, 3, 22), P('l1', 'layout', 3, 0, 5, 16, { sol: 'initial' }), P('l2', 'layout', 8, 0, 4, 16, { sol: 'best' }), P('v1', 'convergence', 0, 16, 6, 10), P('p1', 'pareto', 6, 16, 6, 10)],
 };
